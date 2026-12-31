@@ -5,6 +5,8 @@ module.exports = [
 	{
 		ignores: [
 			'dist/',
+			'dist-remote/',
+			'.northstar/',
 			'examples/',
 			'playwright-report/',
 			'**/.build/',
@@ -33,7 +35,7 @@ module.exports = [
 		},
 	},
 	{
-		files: ['src/**/*.js'],
+		files: ['src/**/*.js', 'northstar/*.js', 'northstar/app.mjs', 'northstar/project.mjs'],
 		languageOptions: {
 			sourceType: 'module',
 			globals: {
@@ -47,7 +49,7 @@ module.exports = [
 		},
 	},
 	{
-		files: ['tools/**/*.mjs'],
+		files: ['tools/**/*.mjs', 'northstar/*.test.mjs'],
 		languageOptions: {
 			sourceType: 'module',
 			globals: globals.node,
@@ -55,7 +57,7 @@ module.exports = [
 	},
 	{
 		//node scripts; tests also have code that runs in the page
-		files: ['*.js', 'tests/**/*.js'],
+		files: ['*.js', 'tests/**/*.js', 'northstar/*.cjs'],
 		languageOptions: {
 			sourceType: 'commonjs',
 			globals: {
@@ -63,5 +65,9 @@ module.exports = [
 				...globals.browser,
 			},
 		},
+	},
+	{
+		files: ['walk.mjs'],
+		languageOptions: { sourceType: 'module', globals: { ...globals.node, ...globals.browser } },
 	},
 ];

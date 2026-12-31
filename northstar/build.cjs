@@ -1,0 +1,55 @@
+// Keep the upstream distribution intact. Only publish the editor assets and the host adapter.
+const fs = require('node:fs');
+const path = require('node:path');
+const webpack = require('webpack');
+const config = require('../webpack.config.js');
+const root = path.resolve(__dirname, '..');
+const out = path.join(root, 'dist-remote');
+const engine = path.join(out, 'engine');
+
+async function build() {
+	const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+	const body = html.match(/<div class="wrapper">[\s\S]*?(?=<\/body>)/)?.[0];
+	if (!body || /<script/i.test(body)) throw new Error('Unexpected miniPaint template');
+	fs.rmSync(out, { recursive: true, force: true });
+	fs.mkdirSync(engine, { recursive: true });
+	fs.writeFileSync(path.join(out, 'template.js'), 'export default ' + JSON.stringify(body) + ';\n');
+	for (const file of ['app', 'project']) {
+		fs.copyFileSync(path.join(__dirname, file + '.mjs'), path.join(out, file + '.js'));
+	}
+	fs.copyFileSync(path.join(root, 'MIT-LICENSE.txt'), path.join(engine, 'MIT-LICENSE.txt'));
+	fs.cpSync(path.join(root, 'images'), path.join(engine, 'images'), {
+		recursive: true, filter: file => !path.basename(file).startsWith('preview'),
+	});
+	const compiler = webpack({
+		...config,
+		context: root,
+		mode: 'production',
+		module: { rules: [
+			...config.module.rules,
+			{ test: /(?:layout\.css|gui-layers\.js)$/, enforce: 'pre', loader: path.join(__dirname, 'icons.cjs') },
+		] },
+		plugins: [
+			...config.plugins,
+			new webpack.NormalModuleReplacementPlugin(/\/libs\/ai\/ai\.js$/, path.join(__dirname, 'offline-ai.js')),
+		],
+		devtool: false,
+		entry: [...config.entry, './northstar/bridge.js'],
+		output: { ...config.output, path: path.join(engine, 'dist') },
+		performance: { hints: false },
+	});
+	await new Promise((resolve, reject) => {
+		compiler.run((error, stats) => {
+			compiler.close(() => {
+				if (error) return reject(error);
+				console.log(stats.toString({ all: false, errors: true, warnings: true, timings: true }));
+				if (stats.hasErrors()) return reject(new Error('miniPaint compilation failed'));
+				resolve();
+			});
+		});
+	});
+}
+build().catch(error => {
+	console.error(error);
+	process.exitCode = 1;
+});

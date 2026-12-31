@@ -25,3 +25,6 @@ PROGRESS.md
 /playwright-report/
 /tests/bench/.build/
 /tests/bench/.results/
+/dist-remote/
+/dist/version/
+/.northstar/

@@ -1,0 +1,24 @@
+{
+  "id": "northstar.minipaint",
+  "version": "0.1.1",
+  "displayName": "miniPaint",
+  "trust": "native",
+  "packaging": "remote",
+  "runtime": "dom",
+  "entry": { "module": "northstar.minipaint/0.1.1/app.js" },
+  "requires": { "features": ["drive.files"] },
+  "capabilities": ["resource.read", "resource.write"],
+  "contributes": {
+    "routes": ["/minipaint", "/minipaint/:item"],
+    "files": [
+      {
+        "kind": "northstar.minipaint.project",
+        "extension": ".minipaint",
+        "open": "/minipaint/file-:id",
+        "new": "/minipaint/new",
+        "label": { "vi": "Dự án miniPaint", "en": "miniPaint project" },
+        "newLabel": { "vi": "Dự án miniPaint mới", "en": "New miniPaint project" }
+      }
+    ]
+  }
+}

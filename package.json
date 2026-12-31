@@ -10,7 +10,17 @@
     "layers",
     "effects"
   ],
+  "northstar": {
+    "app": "northstar.minipaint",
+    "manifest": "manifest.json",
+    "built": "app.js"
+  },
   "scripts": {
+    "build:remote": "node northstar/build.cjs",
+    "build:northstar": "node northstar/local.cjs build",
+    "preview:northstar": "node northstar/local.cjs shell --port 5196 --drive",
+    "walk:northstar": "node northstar/local.cjs walk",
+    "test:northstar": "node --test northstar/project.test.mjs",
     "server": "webpack serve --mode development --env development --open",
     "dev": "webpack --mode development",
     "build": "webpack --mode production",
