@@ -261,8 +261,10 @@ async function regressions(page, shell, original) {
 	await locale.selectOption('en');
 	await shell.ready('[data-action="save"]:text-is("Save")');
 	await state('dirty');
-	check('changing Home language keeps the active editor and text', !f.isDetached() &&
-		await textOf(f) === actual && await f.evaluate(() => document.documentElement.lang === 'en'));
+	// The iframe receives the locale on a MessagePort after Home updates its labels.
+	check('changing Home language keeps the active editor and text',
+		await until(() => !f.isDetached() && f.evaluate(() => document.documentElement.lang === 'en')) &&
+		await textOf(f) === actual);
 	await locale.selectOption('vi');
 	await shell.ready('[data-action="save"]:text-is("Lưu")');
 	let warned = false;

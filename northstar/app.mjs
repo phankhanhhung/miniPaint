@@ -29,7 +29,31 @@ function connect(frame, locale, onEvent) {
 		});
 	}
 	const ready = wait(0);
+	// An opaque iframe sees its own layout viewport even when the phone
+	// keyboard covers it. Send only the visible vertical bounds in frame CSS px.
+	const viewport = window.visualViewport;
+	let pendingView = 0;
+	function updateView() {
+		if (pendingView) return;
+		pendingView = requestAnimationFrame(() => {
+			pendingView = 0;
+			const bounds = frame.getBoundingClientRect();
+			const top = (viewport?.offsetTop ?? 0) - bounds.top;
+			port1.postMessage({ op: 'viewport', payload: {
+				top: Math.max(0, top),
+				bottom: Math.min(bounds.height, top + (viewport?.height ?? window.innerHeight)),
+			} });
+		});
+	}
+	const observer = new ResizeObserver(updateView);
 	port1.onmessage = ({ data }) => {
+		if (data.event === 'ready' && data.touch) {
+			observer.observe(frame);
+			viewport?.addEventListener('resize', updateView);
+			viewport?.addEventListener('scroll', updateView);
+			window.addEventListener('scroll', updateView);
+			updateView();
+		}
 		const id = data.event === 'ready' ? 0 : data.id;
 		if (id === undefined) return onEvent(data);
 		const call = pending.get(id);
@@ -61,6 +85,11 @@ function connect(frame, locale, onEvent) {
 			return promise;
 		},
 		close() {
+			observer.disconnect();
+			viewport?.removeEventListener('resize', updateView);
+			viewport?.removeEventListener('scroll', updateView);
+			window.removeEventListener('scroll', updateView);
+			cancelAnimationFrame(pendingView);
 			port1.close();
 			for (const call of pending.values()) {
 				clearTimeout(call.timeout);

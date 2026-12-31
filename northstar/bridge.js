@@ -111,6 +111,10 @@ function connect(event) {
 		if (!document.querySelector('#popups .popup')) send({ event: 'save' });
 	};
 	port.onmessage = async ({ data: { id, op, payload } }) => {
+		if (op === 'viewport') {
+			app.GUI.GUI_tools.tools_modules.text.object.touchInput?.viewport(payload);
+			return;
+		}
 		try {
 			let result;
 			if (op === 'start') {
@@ -163,6 +167,6 @@ function connect(event) {
 			send({ id, error: String(error.message || error) });
 		}
 	};
-	send({ event: 'ready' });
+	send({ event: 'ready', touch: !!app.GUI.GUI_tools.tools_modules.text.object.touchInput });
 }
 window.addEventListener('message', connect);

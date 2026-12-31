@@ -43,6 +43,33 @@ async function setup(page) {
 	return { report, send, gesture, tap, cx, cy };
 }
 
+test('Vietnamese IME replaces committed letters in a touch text layer', async ({ page }) => {
+	const { report, tap, cx, cy } = await setup(page);
+	await activate(page, 'text');
+	await tap(cx, cy);
+	await page.locator('#text_tool_keyboard_input:focus').waitFor({ state: 'attached' });
+	const client = await page.context().newCDPSession(page);
+	const compose = async (text, start, end) => {
+		await client.send('Input.imeSetComposition', {
+			text, selectionStart: text.length, selectionEnd: text.length, replacementStart: start, replacementEnd: end,
+		});
+		await client.send('Input.insertText', { text });
+	};
+	await page.keyboard.insertText('d');
+	await compose('đ', 0, 1);
+	await page.keyboard.insertText('a');
+	await compose('à', 1, 2);
+	const value = () => page.evaluate(() => window.AppConfig.layer.data.flat().map(span => span.text).join(''));
+	expect(await value()).toBe('đà');
+	await page.keyboard.press('Control+z');
+	expect(await value()).toBe('đa');
+	await page.keyboard.press('Control+y');
+	expect(await value()).toBe('đà');
+	await page.keyboard.press('Escape');
+	expect(await value()).toBe('đà');
+	expect(report.errors).toEqual([]);
+});
+
 /**
  * page position => position in document
  */

@@ -7,6 +7,7 @@ import GUI_tools_class from './../core/gui/gui-tools.js';
 import Helper_class from './../libs/helpers.js';
 import Dialog_class from './../libs/popup.js';
 import { split_letters, get_glyphs, get_levels, get_visual_order, has_rtl, is_arabic } from './../libs/text-direction.js';
+import { touchText } from '../libs/touch-text.js';
 import WebFont from 'webfontloader';
 import alertify from './../../../node_modules/alertifyjs/build/alertify.min.js';
 
@@ -2026,10 +2027,18 @@ class Text_editor_class {
 			}
 		}
 
+		let caret;
 		if (isCursorVisible && cursorPosition) {
 			this.render_cursor(ctx, cursorPosition);
+			// The canvas transform includes pan, zoom and text layer rotation.
+			const { x, y, size } = cursorPosition;
+			const m = ctx.getTransform();
+			const a = m.b * x + m.d * y + m.f;
+			const b = a + m.d * size;
+			caret = { top: Math.min(a, b), bottom: Math.max(a, b) };
 		}
 		ctx.restore();
+		return caret;
 	}
 
 	render_cursor(ctx, { x, y, size }) {
@@ -2264,14 +2273,37 @@ class Text_class extends Base_tools_class {
 			}, true);
 
 			this.textarea.addEventListener('blur', () => {
+				this.touchInput?.blur();
 				this.focused = false;
 				this.commit_text();
 				this.Base_layers.render();
 				this.remove_empty_layer_after_click();
 			}, true);
 
-			//text before composition (IME), its result replaces the previous one on each change
 			let composition = null;
+			this.textarea.addEventListener('keydown', (e) => {
+				if (e.isComposing || composition != null || this.touchInput?.composing) return;
+				// Android may send an IME keydown before a native deletion.
+				if (this.touchInput && e.keyCode === 229) return;
+				if (e.key === 'Escape') {
+					e.preventDefault();
+					this.textarea.blur();
+					this.remove_empty_layer();
+					return;
+				}
+				const layer = this.get_typing_layer();
+				if (layer != null && this.on_key(e, layer, this.get_editor(layer))) {
+					e.preventDefault();
+				}
+			}, true);
+
+			if (navigator.maxTouchPoints > 0 || window.matchMedia('(any-pointer: coarse)').matches) {
+				this.textarea.style.fontSize = '16px';
+				this.touchInput = touchText(this);
+				return;
+			}
+
+			//text before composition (IME), its result replaces the previous one on each change
 			const update_composition = (value) => {
 				const { layer, editor, snapshot } = composition;
 				editor.set_snapshot(snapshot);
@@ -2319,23 +2351,6 @@ class Text_class extends Base_tools_class {
 				editor.insert_text_at_current_position(value);
 				this.Base_layers.render();
 				this.extend_fixed_bounds(layer, editor);
-			}, true);
-
-			this.textarea.addEventListener('keydown', (e) => {
-				if (e.isComposing || composition != null) {
-					//keys are for IME
-					return;
-				}
-				if (e.key === 'Escape') {
-					e.preventDefault();
-					this.textarea.blur();
-					this.remove_empty_layer();
-					return;
-				}
-				const layer = this.get_typing_layer();
-				if (layer != null && this.on_key(e, layer, this.get_editor(layer))) {
-					e.preventDefault();
-				}
 			}, true);
 		}
 	}
@@ -2462,12 +2477,14 @@ class Text_class extends Base_tools_class {
 	}
 
 	after_key(layer, editor) {
+		this.touchInput?.sync();
 		this.update_tool_attributes(layer, editor);
 		this.Base_layers.render();
 		this.extend_fixed_bounds(layer, editor);
 	}
 
 	start_typing(layer) {
+		this.touchInput?.sync();
 		if (this.focused_layer === layer || !layer || layer.type !== 'text') {
 			return;
 		}
@@ -2926,6 +2943,7 @@ class Text_class extends Base_tools_class {
 				const wordEnd = editor.document.get_word_end_position(position.line, position.character, true);
 				editor.selection.set_position(wordStart.line, wordStart.character);
 				editor.selection.set_position(wordEnd.line, wordEnd.character, true);
+				this.touchInput?.sync();
 				this.update_tool_attributes(this.layer, editor);
 			}
 		}
@@ -3146,7 +3164,8 @@ class Text_class extends Base_tools_class {
 		if (layer?.type !== 'text' || (layer.width == 0 && layer.height == 0) || !this.Base_layers.is_layer_visible(layer)) {
 			return;
 		}
-		this.get_editor(layer).render_selection(ctx, layer);
+		const caret = this.get_editor(layer).render_selection(ctx, layer);
+		if (this.focused) this.touchInput?.caret(caret);
 	}
 
 	get_editor(layer) {

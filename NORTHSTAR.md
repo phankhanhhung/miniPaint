@@ -26,6 +26,12 @@ The preview serves [Home with miniPaint](http://acme.localhost:5196/minipaint/ne
 - The iframe has an opaque origin and a private message channel. Remote model downloads, external image search and browser-global quick saves are disabled. Core controls have Vietnamese translations with English fallback.
 - `npm run build:northstar` packages the app in `dist/version`. It leaves the standalone editor in `dist` intact. The package and the platform registration are separate from production publication.
 
+## 0.1.4 touch text checks
+
+- Run `npm test -- tests/smoke/touch.spec.js tests/smoke/text.spec.js` for Chromium's IME replacement commands, touch gestures, text history and desktop editing.
+- After `npm run build:northstar`, run `npm run test:browsers`. The phone profiles replay native text edits, including Gboard-style rewrites of committed letters. The keyboard test resizes and scrolls the host visual viewport, checks the active line after zooming, and compares the project before and after the canvas shifts. It saves the text layers, opens them again from simulated Drive and downloads a PNG.
+- On a real iPhone and Android phone, select Vietnamese Telex and tap Text near the bottom of a drawing. Type `ddaf tieengs` one key at a time and check for `đà tiếng`. Add another line, move the caret and hide the keyboard. Verify that the caret stayed visible and the drawing returned to its original position. Save to Drive, reopen in a fresh session and compare both the editable text and exported PNG. Keep Preview until both phones pass.
+
 ## 0.1.3 checks
 
 - `npm run test:browsers` runs desktop and touch checks on Chromium, Firefox and WebKit. Install the engines for the Playwright version in NorthStar's tools. To select an engine, run e.g. `npm run test:browsers -- firefox`. On Windows the suite uses Chromium to decode the AVIF bytes produced by WebKit. The touch profiles simulate a phone viewport and touch events. Also check physical phones before removing Preview.

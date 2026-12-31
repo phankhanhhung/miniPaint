@@ -1094,6 +1094,10 @@ body.guide_cursor_h #mouse{
 	top: 20px;
 	left: 20px;
 }
+.main_wrapper > .canvas_wrapper,
+.main_wrapper > .canvas_minipaint_overlay {
+	translate: var(--typing-offset, none);
+}
 .canvas_wrapper{
 	position:relative;
 }
