@@ -13,7 +13,16 @@ var module_promise = null;
 
 function get_module() {
 	if (module_promise === null) {
-		module_promise = avif_enc_factory({noInitialRun: true});
+		const options = { noInitialRun: true };
+		// A sandboxed worker cannot fetch a data: URL under Home's network policy.
+		// Feed the bundled bytes directly. The standalone build keeps its normal WASM fetch.
+		const wasm = new URL('@jsquash/avif/codec/enc/avif_enc.wasm', import.meta.url);
+		if (wasm.protocol === 'data:') {
+			const encoded = wasm.href.slice(wasm.href.indexOf(',') + 1);
+			options.wasmBinary = Uint8Array.fromBase64 ? Uint8Array.fromBase64(encoded) :
+				Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+		}
+		module_promise = avif_enc_factory(options);
 		module_promise.catch(function () {
 			//allow retry on next request
 			module_promise = null;

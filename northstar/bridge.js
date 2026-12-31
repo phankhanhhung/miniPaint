@@ -28,6 +28,31 @@ const preferences = new Map([['lang', document.documentElement.lang], ['exit_con
 Helper.prototype.getCookie = name => preferences.get(name) ?? null;
 Helper.prototype.setCookie = (name, value) => preferences.set(name, value);
 
+// Use the editor's stored-document path. It copies the bitmaps before returning.
+// A bad pixel stream must abort opening before the first layer is installed.
+async function openProject(project, file) {
+	const bitmaps = [];
+	try {
+		for (const image of project.data) {
+			for (const field of ['data', 'mask']) {
+				if (!image[field]) continue;
+				const bitmap = await createImageBitmap(image[field]);
+				bitmaps.push(bitmap);
+				image[field] = bitmap;
+			}
+		}
+		if (!await app.FileOpen.load_json(project, file)) throw new Error('Could not open the project');
+		const layers = new Map(config.layers.map(layer => [layer.id, layer]));
+		for (const image of project.data) {
+			const layer = layers.get(image.id);
+			if (image.mask && !layer?.mask) throw new Error('Lost layer mask');
+			if (image.data && !layer?.link) throw new Error('Lost layer pixels');
+		}
+	} finally {
+		for (const bitmap of bitmaps) bitmap.close();
+	}
+}
+
 function connect(event) {
 	if (event.source !== window.parent || event.data !== 'minipaint-connect' || !event.ports[0]) return;
 	window.removeEventListener('message', connect);
@@ -36,13 +61,24 @@ function connect(event) {
 	let ready = false;
 	let previous, saved, savedFile, snapshot;
 	const current = () => app.DocumentFile.get_last_change();
-	function changed() {
-		if (!ready || previous === current()) return;
+	const liveText = () => {
+		const tool = app.GUI.GUI_tools.tools_modules.text.object;
+		return !!tool.focused_layer && JSON.stringify(tool.focused_layer.data) !== tool.focusedValue;
+	};
+	const status = () => ({
+		dirty: saved !== current() || liveText(),
+		detached: savedFile !== app.DocumentFile.file,
+	});
+	function changed(typing = false) {
+		if (!ready || (!typing && previous === current())) return;
 		previous = current();
-		send({ event: 'change', dirty: saved !== previous, detached: savedFile !== app.DocumentFile.file });
+		send({ event: 'change', ...status() });
 	}
 	// Upstream disables its browser autosave when embedded. Keep history notifications for Home.
-	app.Autosave.schedule = changed;
+	app.Autosave.schedule = () => changed();
+	app.Autosave.on_text_change = layer => {
+		if (ready && app.GUI.GUI_tools.tools_modules.text.object.focused_layer === layer) changed(true);
+	};
 	app.DocumentFile.save = () => {
 		if (!document.querySelector('#popups .popup')) send({ event: 'save' });
 	};
@@ -51,9 +87,7 @@ function connect(event) {
 			let result;
 			if (op === 'start') {
 				const file = app.DocumentFile.create_file('project.json');
-				if (payload.project && !await app.FileOpen.load_json(payload.project, file)) {
-					throw new Error('Could not open the project');
-				}
+				if (payload.project) await openProject(payload.project, file);
 				if (payload.image) {
 					const { name, bytes, mime } = payload.image;
 					await app.Embed.open(new Blob([bytes], { type: mime }), { name });
@@ -64,6 +98,10 @@ function connect(event) {
 				savedFile = file;
 				if (!payload.unsaved) app.DocumentFile.mark_saved(file);
 				ready = true;
+			} else if (op === 'locale') {
+				app.GUI.Tools_translate.translate(payload);
+			} else if (op === 'status') {
+				result = status();
 			} else if (op === 'draft') {
 				// Background drafts must never commit live text or an unfinished transform.
 				if (app.State.queue) await app.State.queue;
@@ -87,7 +125,7 @@ function connect(event) {
 					app.DocumentFile.set_file(savedFile);
 				}
 				app.DocumentFile.mark_saved(savedFile, saved);
-				result = { dirty: current() !== saved, detached: app.DocumentFile.file !== savedFile };
+				result = status();
 			}
 			send({ id, result });
 		} catch (error) {

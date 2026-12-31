@@ -216,6 +216,8 @@ test('click on rotated and on hidden text', async ({ page }) => {
 	const report = await setup(page);
 	await click(page, 200, 150);
 	await page.keyboard.type('Hello World');
+	// Text bounds are updated on the next render. Use the full word for the click coordinates.
+	await h.wait_idle(page);
 	const [x, y, width, height] = await edit(page, 'layer.rotate = 90; return [layer.x, layer.y, layer.width, layer.height];');
 	await page.keyboard.press('Escape');
 	await h.wait_idle(page);

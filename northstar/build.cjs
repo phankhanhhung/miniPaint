@@ -21,16 +21,30 @@ async function build() {
 	fs.cpSync(path.join(root, 'images'), path.join(engine, 'images'), {
 		recursive: true, filter: file => !path.basename(file).startsWith('preview'),
 	});
-	const compiler = webpack({
+	// Compile self-contained workers first. Neither the WASM binary nor ag-psd
+	// can be loaded relative to a blob URL in the sandbox.
+	await compile({
+		context: root,
+		mode: 'production',
+		target: 'webworker',
+		entry: { psd: './src/js/libs/psd/psd-worker.js', avif: './src/js/libs/avif/avif-worker.js' },
+		output: { path: path.join(root, '.northstar', 'codecs'), filename: '[name].worker.txt' },
+		module: { rules: [{ test: /\.wasm$/, type: 'asset/inline' }] },
+		optimization: { splitChunks: false },
+		performance: { hints: false },
+	});
+	await compile({
 		...config,
 		context: root,
 		mode: 'production',
 		module: { rules: [
 			...config.module.rules,
+			{ test: /\.worker\.txt$/, type: 'asset/source' },
 			{ test: /(?:layout\.css|gui-layers\.js)$/, enforce: 'pre', loader: path.join(__dirname, 'icons.cjs') },
 		] },
 		plugins: [
 			...config.plugins,
+			new webpack.NormalModuleReplacementPlugin(/\/codec-worker\.js$/, path.join(__dirname, 'workers.js')),
 			new webpack.NormalModuleReplacementPlugin(/\/libs\/ai\/ai\.js$/, path.join(__dirname, 'offline-ai.js')),
 		],
 		devtool: false,
@@ -38,6 +52,10 @@ async function build() {
 		output: { ...config.output, path: path.join(engine, 'dist') },
 		performance: { hints: false },
 	});
+}
+
+async function compile(options) {
+	const compiler = webpack(options);
 	await new Promise((resolve, reject) => {
 		compiler.run((error, stats) => {
 			compiler.close(() => {

@@ -1234,6 +1234,8 @@ class Text_editor_class {
 		this.layer = null;
 		this.document.on_change = () => {
 			this.layer.data = this.document.lines;
+			// Embedded editors can checkpoint live typing without splitting the undo/IME session.
+			app.Autosave?.on_text_change?.(this.layer);
 		};
 	}
 

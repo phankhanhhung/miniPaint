@@ -65,7 +65,7 @@ function connect(frame, locale, onEvent) {
 export default {
 	async mount(host, target, route) {
 		const { disk, signal, navigation } = host;
-		const vi = host.locale.startsWith('vi');
+		let vi = host.locale.startsWith('vi');
 		const t = (a, b) => vi ? a : b;
 		const full = () => host.entitlements.access() === 'full';
 		const root = target.attachShadow({ mode: 'open' });
@@ -79,36 +79,49 @@ export default {
 			[data-action=save]{background:#1160cd;border-color:#337cda;color:white}
 			[data-action=save]:hover:enabled{background:#2975dc}
 			button:focus-visible,select:focus-visible{outline:2px solid #8ac2ff;outline-offset:1px}
-			output{flex:1;min-width:110px;color:#b6c3d2;font-size:12px;padding:0 6px}
-			output[data-state=error],output[data-state=conflict]{color:#ffb48c}
+			.status{flex:1;min-width:110px;color:#b6c3d2;font-size:12px;padding:0 6px;overflow-wrap:anywhere}
+			.status span{display:block}
+			output[data-state=error],output[data-state=conflict],[data-png=error],[data-png=waiting]{color:#ffb48c}
 			iframe{display:block;flex:1;width:100%;min-height:0;border:0}
 			@media(max-width:650px){header{gap:4px;padding:5px}button,select{font-size:12px;padding:5px 7px}strong{max-width:120px}}
 		</style><header>
-			<strong></strong><output aria-live="polite"></output>
-			<button data-action="new">${t('Tạo mới','New')}</button>
-			<button data-action="open">${t('Mở dự án','Open project')}</button>
-			<button data-action="import">${t('Nhập ảnh','Import image')}</button>
-			<select hidden aria-label="${t('Bản nháp','Drafts')}"></select>
-			<button data-action="save" title="Ctrl+S">${t('Lưu','Save')}</button>
-			<button data-action="copy">${t('Lưu bản sao','Save a copy')}</button>
-			<button data-action="png">${t('Xuất PNG','Export PNG')}</button>
-			<button data-action="attach">${t('Lưu PNG vào Drive','Save PNG to Drive')}</button>
+			<strong></strong><div class="status"><output aria-live="polite"></output><span role="status"></span></div>
+			<button data-action="new"></button>
+			<button data-action="open"></button>
+			<button data-action="import"></button>
+			<select hidden></select>
+			<button data-action="save" title="Ctrl+S"></button>
+			<button data-action="copy"></button>
+			<button data-action="png"></button>
+			<button data-action="attach"></button>
 		</header>`;
 		const name = root.querySelector('strong');
 		const output = root.querySelector('output');
+		const receipt = root.querySelector('.status span');
 		const drafts = root.querySelector('select');
 		const button = key => root.querySelector('[data-action="' + key + '"]');
 		button('import').hidden = !disk.pickAttachment;
 		button('attach').hidden = !disk.saveAttachment;
 		button('open').hidden = !disk.pickFile;
-		const untitled = t('Ảnh chưa đặt tên', 'Untitled image');
+		function labels() {
+			button('new').textContent = t('Tạo mới', 'New');
+			button('open').textContent = t('Mở dự án', 'Open project');
+			button('import').textContent = t('Nhập ảnh', 'Import image');
+			button('save').textContent = t('Lưu', 'Save');
+			button('copy').textContent = t('Lưu bản sao', 'Save a copy');
+			button('png').textContent = t('Xuất PNG', 'Export PNG');
+			button('attach').textContent = t('Lưu PNG vào Drive', 'Save PNG to Drive');
+			drafts.setAttribute('aria-label', t('Bản nháp', 'Drafts'));
+		}
+		labels();
+		const untitled = () => t('Ảnh chưa đặt tên', 'Untitled image');
 		let current;
 		const active = s => current === s && !signal.aborted;
 		function show(s, state, message) {
 			if (!active(s)) return;
 			const file = s.detached ? null : s.file;
 			const readOnly = !full() || s.file?.readOnly;
-			name.textContent = file?.name || s.name;
+			name.textContent = file?.name || s.name || untitled();
 			name.title = name.textContent;
 			for (const op of ['new', 'open', 'import']) button(op).disabled = !!s.busy || (op !== 'open' && !full());
 			drafts.disabled = !!s.busy || !full();
@@ -143,8 +156,15 @@ export default {
 		function keep(s, json) {
 			if (!disk.held) return;
 			const row = { key: s.key };
-			if (json) row.value = { name: s.file?.name || s.name, json, time: Date.now() };
+			if (json) row.value = { name: s.file?.name || s.name || untitled(), json, time: Date.now() };
 			return disk.held.put([row]);
+		}
+		async function refreshDirty(s) {
+			// A final input message can still be travelling across the frame boundary.
+			if (s.ready && !s.busy && !s.dirty && !s.file?.readOnly && full()) {
+				const status = await s.editor.request('status');
+				if (status.dirty) Object.assign(s, status);
+			}
 		}
 		async function capture(s, leaving = false) {
 			if (!s.ready || !s.dirty) return true;
@@ -167,6 +187,19 @@ export default {
 			clearTimeout(s.timer);
 			if (s.dirty) s.timer = setTimeout(() => capture(s), 900);
 			else keep(s)?.catch(() => {});
+		}
+
+		function fileChanged(s, { id, file }) {
+			if (s.file?.id !== id) return;
+			if (file && file.revision === s.file.revision) s.file = file;
+			else s.stale = true;
+		}
+		function finish(s) {
+			s.busy = false;
+			// Compare against the result of our own write, or the old file on cancellation.
+			if (s.pendingChange) fileChanged(s, s.pendingChange);
+			s.pendingChange = null;
+			if (s.dirty) schedule(s);
 		}
 
 		async function save(s, copy = false) {
@@ -195,23 +228,45 @@ export default {
 			} catch {
 				s.error = t('Chưa lưu được. Hãy thử lưu bản sao.', 'Save failed. Try saving a copy.');
 			} finally {
-				s.busy = false;
-				if (s.dirty) schedule(s);
+				finish(s);
 				show(s, s.error ? 'error' : null, s.error);
 				s.error = null;
 			}
 		}
+		function pngStatus(s, state) {
+			if (!active(s)) return;
+			s.png = state;
+			receipt.dataset.png = state;
+			receipt.textContent = ({
+				saving: t('Đang xuất PNG…', 'Exporting PNG…'),
+				cancelled: t('Đã hủy lưu PNG.', 'PNG save cancelled.'),
+				waiting: t('PNG đã xếp hàng đồng bộ. Kiểm tra trong Drive.', 'PNG queued for sync. Check Drive.'),
+				saved: t('Đã lưu PNG trên Drive.', 'PNG saved to Drive.'),
+				local: t('Đã lưu PNG trên thiết bị.', 'PNG saved on device.'),
+				error: t('Chưa xác nhận được PNG. Hãy kiểm tra Drive.', 'PNG unconfirmed. Check Drive.'),
+			})[state] || '';
+		}
 		async function exportImage(s, toDisk) {
 			if (s.busy || !s.ready) return;
 			s.busy = true;
-			show(s, 'exporting', t('Đang xuất PNG…', 'Exporting PNG…'));
+			if (toDisk) {
+				s.exportId = (s.exportId || 0) + 1;
+				pngStatus(s, 'saving');
+				show(s);
+			} else show(s, 'exporting', t('Đang xuất PNG…', 'Exporting PNG…'));
 			let error;
 			try {
 				const blob = await s.editor.request('png');
 				if (!active(s)) return;
 				const filename = name.textContent.replace(/\.minipaint$/i, '') + '.png';
 				if (toDisk) {
-					await disk.saveAttachment(filename, new Uint8Array(await blob.arrayBuffer()));
+					const exportId = s.exportId;
+					const file = await disk.saveAttachment(filename, new Uint8Array(await blob.arrayBuffer()), synced => {
+						if (s.exportId === exportId) pngStatus(s, synced ? 'saved' : 'error');
+					});
+					if (s.png === 'saving') pngStatus(s, !file ? 'cancelled' :
+						file.notTaken || file.twoVersions ? 'error' : file.waitingSince != null ? 'waiting' :
+							file.store === 'company' ? 'saved' : 'local');
 				} else {
 					const link = document.createElement('a');
 					link.href = URL.createObjectURL(blob);
@@ -219,10 +274,12 @@ export default {
 					link.click();
 					setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 				}
-			} catch { error = t('Không xuất được PNG.', 'Could not export PNG.'); }
+			} catch {
+				if (toDisk) pngStatus(s, 'error');
+				else error = t('Không xuất được PNG.', 'Could not export PNG.');
+			}
 			finally {
-				s.busy = false;
-				if (s.dirty) schedule(s);
+				finish(s);
 				show(s, error ? 'error' : null, error);
 			}
 		}
@@ -236,21 +293,22 @@ export default {
 				before.editor?.close();
 			}
 			const s = current = {
-				path, name: source.name || untitled, dirty: !!(source.image || source.draft),
+				path, name: source.name, dirty: !!(source.image || source.draft),
 				key: [KIND, source.draft || crypto.randomUUID()],
 			};
+			pngStatus(s, '');
 			show(s, 'loading', t('Đang mở…', 'Opening…'));
 			listDrafts(s).catch(() => {});
 			try {
 				let project;
 				if (source.draft) {
 					const [row] = await disk.held.rows(...s.key);
-					project = readProject(row.value.json);
+					project = readProject(row.value.json, { forEditor: true });
 					s.name = row.value.name;
 				} else if (path.startsWith('/minipaint/file-')) {
 					const { file, bytes } = await disk.open(path.slice('/minipaint/file-'.length));
 					if (file.kind !== KIND) throw new Error('Wrong file kind');
-					project = readProject(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+					project = readProject(new TextDecoder('utf-8', { fatal: true }).decode(bytes), { forEditor: true });
 					s.file = file;
 				}
 				if (!active(s)) return;
@@ -268,6 +326,7 @@ export default {
 				root.append(s.frame);
 				await s.editor.ready;
 				await s.editor.request('start', { project, image: source.image, unsaved: s.dirty });
+				if (s.pendingLocale) await s.editor.request('locale', s.pendingLocale);
 				s.ready = true;
 				show(s);
 				if (s.dirty) schedule(s);
@@ -279,6 +338,8 @@ export default {
 		async function switchTo(path, source) {
 			const s = current;
 			if (s.busy) return;
+			await refreshDirty(s);
+			if (!active(s) || s.busy) return;
 			if (s.dirty) {
 				if (!window.confirm(t('Rời dự án chưa lưu và giữ bản nháp trên thiết bị?', 'Leave this unsaved project and keep a draft on this device?'))) return;
 				if (!await capture(s, true)) return;
@@ -323,19 +384,35 @@ export default {
 				event.returnValue = true;
 			}
 		}, { signal });
-		const stop = disk.watch(({ id, file }) => {
+		const stop = disk.watch(change => {
 			const s = current;
-			if (s?.file?.id !== id || s.busy) return;
-			if (file && file.revision === s.file.revision) s.file = file;
-			else s.stale = true;
+			if (s?.file?.id !== change.id) return;
+			if (s.busy) {
+				s.pendingChange = change;
+				return;
+			}
+			fileChanged(s, change);
 			show(s);
 		});
 		void start(route.path);
 		return {
+			setLocale(locale) {
+				vi = locale.startsWith('vi');
+				const s = current;
+				labels();
+				pngStatus(s, s.png);
+				listDrafts(s).catch(() => {});
+				s.pendingLocale = vi ? 'vi' : 'en';
+				if (s.ready) {
+					s.editor.request('locale', s.pendingLocale).catch(() => {});
+					if (!s.busy && output.dataset.state !== 'error') show(s);
+				}
+			},
 			async navigate({ path }) {
 				const s = current;
 				if (s.path === path) return;
 				if (s.busy) return navigation.go(s.path, { replace: true });
+				await refreshDirty(s);
 				if (!await capture(s, true)) return navigation.go(s.path, { replace: true });
 				if (active(s)) await start(path);
 			},
@@ -343,9 +420,13 @@ export default {
 				stop();
 				const s = current;
 				clearTimeout(s.timer);
-				await capture(s, true);
-				s.editor?.close();
-				root.replaceChildren();
+				try {
+					await refreshDirty(s);
+					await capture(s, true);
+				} finally {
+					s.editor?.close();
+					root.replaceChildren();
+				}
 			},
 		};
 	},

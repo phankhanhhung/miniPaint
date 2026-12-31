@@ -10,6 +10,7 @@ import CanvasToTIFF from './../../libs/canvastotiff.js';
 import Tools_settings_class from "../tools/settings";
 import Tools_translate_class from './../tools/translate.js';
 import { remove_extension } from './../../libs/file-access.js';
+import { createAVIFWorker } from '../../libs/codec-worker.js';
 
 var instance = null;
 
@@ -1134,19 +1135,10 @@ class File_save_class {
 	 * @param {number} quality 0-1
 	 * @returns {Promise<Blob>}
 	 */
-	encode_avif_wasm(canvas, quality) {
+	async encode_avif_wasm(canvas, quality) {
 		var _this = this;
-
+		const worker = await this.get_avif_worker();
 		return new Promise(function (resolve, reject) {
-			var worker;
-			try {
-				worker = _this.get_avif_worker();
-			}
-			catch (error) {
-				reject(error);
-				return;
-			}
-
 			var image_data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
 			var quality_value = Math.round(quality * 100);
 			var options = {
@@ -1168,16 +1160,20 @@ class File_save_class {
 	/**
 	 * returns AVIF encoder worker, creates it on first use
 	 *
-	 * @returns {Worker}
+	 * @returns {Promise<Worker>}
 	 */
-	get_avif_worker() {
+	async get_avif_worker() {
 		var _this = this;
 
 		if (this.avif_worker != null) {
 			return this.avif_worker;
 		}
 
-		var worker = new Worker(new URL('./../../libs/avif/avif-worker.js', import.meta.url));
+		var worker = await createAVIFWorker();
+		if (this.avif_worker != null) {
+			worker.terminate();
+			return this.avif_worker;
+		}
 		worker.onmessage = function (event) {
 			var request = _this.avif_requests[event.data.id];
 			if (request == undefined)

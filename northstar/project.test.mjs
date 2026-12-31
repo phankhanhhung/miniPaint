@@ -32,6 +32,29 @@ test('only recognize supported image extensions', () => {
 	for (const name of ['Text.txt', 'png', 'map.svg', 'png.constructor', 'x.png.js']) assert.equal(imageType(name), undefined);
 });
 
+test('reject truncated, damaged or orphaned PNGs before touching Drive, including masks', async () => {
+	const header = 'data:image/png;base64,';
+	const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+	const good = header + png.toString('base64');
+	const make = image => JSON.stringify({
+		...base, layers: [{ id: 1, type: 'image' }], data: [{ id: 1, data: good, mask: good, ...image }],
+	});
+	assert.equal(readProject(make({})).data[0].mask, good);
+	const broken = Buffer.from(png);
+	broken[43] ^= 1;
+	let writes = 0;
+	const disk = { async save() { writes++; } };
+	for (const key of ['data', 'mask']) {
+		for (const bytes of [png.subarray(0, 21), png.subarray(0, -12), broken]) {
+			const project = make({ [key]: header + bytes.toString('base64') });
+			assert.throws(() => readProject(project), /PNG/);
+			await assert.rejects(writeProject(disk, project, { id: 'work', kind: KIND, revision: 2 }), /PNG/);
+		}
+	}
+	assert.throws(() => readProject(JSON.stringify({ ...base, data: [{ id: 9, mask: good }] })));
+	assert.equal(writes, 0);
+});
+
 test('a first save uses the chosen location, a cancelled one never creates a file', async () => {
 	const place = { store: 'company', folder: 'Thiết kế', at: 'folder' };
 	const disk = {

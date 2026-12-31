@@ -9,6 +9,7 @@ import { create_canvas, get_source_size } from './../layer-image.js';
 import { mask_to_gray } from './../layer-mask.js';
 import { get_valid_styles } from './../layer-styles.js';
 import { Psd_writer_class } from './psd-file.js';
+import { createPSDWorker } from '../codec-worker.js';
 import { text_to_psd } from './psd-text.js';
 import { get_layer_area, add_document_area, create_area_context, render_layer } from './psd-pixels.js';
 import { composition_to_psd, adjustment_to_psd, effects_to_psd } from './psd-values.js';
@@ -270,7 +271,7 @@ export async function save_psd(resolution) {
 	if (config.WIDTH > MAX_SIZE || config.HEIGHT > MAX_SIZE) {
 		throw new Error('Image is too big.');
 	}
-	var writer = new Psd_writer_class();
+	var writer = new Psd_writer_class(await createPSDWorker());
 	try {
 		var builder = new Psd_builder_class(writer);
 		var children = builder.get_layers(null);

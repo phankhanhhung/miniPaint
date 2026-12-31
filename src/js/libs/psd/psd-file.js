@@ -4,15 +4,16 @@
  */
 
 import { create_canvas } from './../layer-image.js';
+import { createPSDWorker } from '../codec-worker.js';
 
 /**
  * starts worker for one file
  *
+ * @param {Worker} worker worker for this file
  * @param {function} on_message function(message) for messages before the last one
  * @returns {{worker: Worker, result: Promise<object>}} result is the last message
  */
-function start_worker(on_message) {
-	var worker = new Worker(new URL('./psd-worker.js', import.meta.url));
+function start_worker(worker, on_message) {
 	var result = new Promise((resolve, reject) => {
 		worker.onmessage = (event) => {
 			if (event.data.type == 'error') {
@@ -44,7 +45,7 @@ function start_worker(on_message) {
 export async function read_psd_file(buffer) {
 	var psd = null;
 	var images = new Map();
-	var { worker, result } = start_worker((message) => {
+	var { worker, result } = start_worker(await createPSDWorker(), (message) => {
 		if (message.type == 'document') {
 			psd = message.psd;
 		}
@@ -65,8 +66,8 @@ export async function read_psd_file(buffer) {
  */
 export class Psd_writer_class {
 
-	constructor() {
-		Object.assign(this, start_worker(() => {}));
+	constructor(worker) {
+		Object.assign(this, start_worker(worker, () => {}));
 		//error is handled in write()
 		this.result.catch(() => {});
 	}
