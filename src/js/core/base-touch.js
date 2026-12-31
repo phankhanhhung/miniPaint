@@ -259,7 +259,9 @@ class Base_touch_class {
 		this.is_sending = true;
 		try {
 			for (var event of events) {
-				event.target.dispatchEvent(event);
+				// Firefox can discard a held pointerdown when the stopped
+				// native event is dispatched again. Replay its pointer data.
+				event.target.dispatchEvent(event instanceof PointerEvent ? new PointerEvent(event.type, event) : event);
 			}
 		}
 		finally {

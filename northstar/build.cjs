@@ -27,12 +27,18 @@ async function build() {
 		context: root,
 		mode: 'production',
 		target: 'webworker',
-		entry: { psd: './src/js/libs/psd/psd-worker.js', avif: './src/js/libs/avif/avif-worker.js' },
+		entry: {
+			psd: './src/js/libs/psd/psd-worker.js',
+			avif: './src/js/libs/avif/avif-worker.js',
+			filter: './src/js/libs/filters/filter-worker.js',
+			inpaint: './src/js/libs/inpaint/inpaint-worker.js',
+		},
 		output: { path: path.join(root, '.northstar', 'codecs'), filename: '[name].worker.txt' },
 		module: { rules: [{ test: /\.wasm$/, type: 'asset/inline' }] },
 		optimization: { splitChunks: false },
 		performance: { hints: false },
 	});
+	fs.copyFileSync(path.join(root, 'src/js/libs/gifjs/gif.worker.js'), path.join(root, '.northstar/codecs/gif.worker.txt'));
 	await compile({
 		...config,
 		context: root,

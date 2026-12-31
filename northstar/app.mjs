@@ -1,8 +1,18 @@
 import template from './template.js';
-import { KIND, readProject, writeProject, imageType } from './project.js';
+import { KIND, readProject, writeProject, imageType, checkPNG } from './project.js';
 
 const engine = new URL('./engine/', import.meta.url);
 const pathFor = file => '/minipaint/file-' + file.id;
+
+function download(blob, filename) {
+	if (!(blob instanceof Blob) || !blob.size || typeof filename !== 'string' ||
+		!/[.](png|jpe?g|webp|gif|avif|bmp|tiff?|ps[db]|json)$/i.test(filename)) throw new Error('Invalid download');
+	const link = document.createElement('a');
+	link.href = URL.createObjectURL(blob.slice(0, blob.size, 'application/octet-stream'));
+	link.download = filename.replace(/[\/\\\u0000-\u001f\u202a-\u202e]/g, '_');
+	link.click();
+	setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
 
 function connect(frame, locale, onEvent) {
 	// Give this frame a dedicated channel. No broadcast document bytes, storage or Home credentials.
@@ -167,6 +177,7 @@ export default {
 			}
 		}
 		async function capture(s, leaving = false) {
+			if (s.checkpoint) return (await s.checkpoint).draftReady;
 			if (!s.ready || !s.dirty) return true;
 			if (!disk.held || s.busy) return false;
 			if (leaving) await s.capturing;
@@ -183,6 +194,22 @@ export default {
 			})();
 			return s.capturing;
 		}
+		// Register the promise before yielding so unmount can finish the local
+		// write without waiting for the user to dismiss a Drive picker.
+		function checkpoint(s, exporting = false) {
+			clearTimeout(s.timer);
+			s.checkpoint = (async () => {
+				await s.capturing;
+				const snapshot = await s.editor.request(exporting ? 'checkpoint' : 'snapshot');
+				let draftReady = true;
+				if (snapshot.dirty && !s.file?.readOnly && disk.held) {
+					try { await keep(s, snapshot.json); }
+					catch { draftReady = false; }
+				}
+				return { ...snapshot, draftReady };
+			})();
+			return s.checkpoint;
+		}
 		function schedule(s) {
 			clearTimeout(s.timer);
 			if (s.dirty) s.timer = setTimeout(() => capture(s), 900);
@@ -195,6 +222,7 @@ export default {
 			else s.stale = true;
 		}
 		function finish(s) {
+			s.checkpoint = null;
 			s.busy = false;
 			// Compare against the result of our own write, or the old file on cancellation.
 			if (s.pendingChange) fileChanged(s, s.pendingChange);
@@ -208,11 +236,8 @@ export default {
 			clearTimeout(s.timer);
 			show(s, 'saving', t('Đang lưu…', 'Saving…'));
 			try {
-				await s.capturing;
-				const { json, detached } = await s.editor.request('snapshot');
+				const { json, detached } = await checkpoint(s);
 				if (!active(s) || !full()) return;
-				// A cancelled picker or unmount may interrupt the write.
-				if (s.dirty) await keep(s, json)?.catch(() => {});
 				const original = detached || copy ? null : s.file;
 				const proposed = copy ? name.textContent + t(' (bản sao)', ' (copy)') : name.textContent;
 				const file = await writeProject(disk, json, original, proposed);
@@ -256,6 +281,13 @@ export default {
 			} else show(s, 'exporting', t('Đang xuất PNG…', 'Exporting PNG…'));
 			let error;
 			try {
+				const { draftReady } = await checkpoint(s, true);
+				if (!draftReady && toDisk) {
+					pngStatus(s, 'cancelled');
+					error = t('Chưa giữ được bản nháp. Hãy lưu dự án.', 'Draft unavailable. Save the project.');
+					return;
+				}
+				if (!active(s)) return;
 				const blob = await s.editor.request('png');
 				if (!active(s)) return;
 				const filename = name.textContent.replace(/\.minipaint$/i, '') + '.png';
@@ -268,11 +300,7 @@ export default {
 						file.notTaken || file.twoVersions ? 'error' : file.waitingSince != null ? 'waiting' :
 							file.store === 'company' ? 'saved' : 'local');
 				} else {
-					const link = document.createElement('a');
-					link.href = URL.createObjectURL(blob);
-					link.download = filename;
-					link.click();
-					setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+					download(blob, filename);
 				}
 			} catch {
 				if (toDisk) pngStatus(s, 'error');
@@ -303,12 +331,12 @@ export default {
 				let project;
 				if (source.draft) {
 					const [row] = await disk.held.rows(...s.key);
-					project = readProject(row.value.json, { forEditor: true });
+					project = await readProject(row.value.json, { forEditor: true });
 					s.name = row.value.name;
 				} else if (path.startsWith('/minipaint/file-')) {
 					const { file, bytes } = await disk.open(path.slice('/minipaint/file-'.length));
 					if (file.kind !== KIND) throw new Error('Wrong file kind');
-					project = readProject(new TextDecoder('utf-8', { fatal: true }).decode(bytes), { forEditor: true });
+					project = await readProject(new TextDecoder('utf-8', { fatal: true }).decode(bytes), { forEditor: true });
 					s.file = file;
 				}
 				if (!active(s)) return;
@@ -316,6 +344,10 @@ export default {
 				s.editor = connect(s.frame, vi ? 'vi' : 'en', data => {
 					if (!active(s) || !s.ready) return;
 					if (data.event === 'save') void save(s);
+					if (data.event === 'download') {
+						try { download(data.blob, data.filename); }
+						catch { show(s, 'error', t('Không tải được tệp.', 'Download failed.')); }
+					}
 					if (data.event === 'change' && !s.file?.readOnly && full()) {
 						s.dirty = data.dirty;
 						s.detached = data.detached;
@@ -361,6 +393,10 @@ export default {
 			if (!image) return;
 			const mime = imageType(image.name);
 			if (!mime) return show(s, 'error', t('Hãy chọn ảnh PNG, JPEG, WebP hoặc PSD.', 'Choose PNG, JPEG, WebP or PSD.'));
+			if (mime === 'image/png') {
+				try { await checkPNG(new Uint8Array(image.bytes)); }
+				catch { return show(s, 'error', t('Ảnh PNG bị hỏng. Dự án hiện tại vẫn được giữ.', 'Invalid PNG. Current project preserved.')); }
+			}
 			await switchTo('/minipaint/new', { image: { ...image, mime }, name: image.name.replace(/\.[^.]+$/, '') });
 		});
 		drafts.onchange = () => {

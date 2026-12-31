@@ -7,10 +7,11 @@ import alertify from './../../../../node_modules/alertifyjs/build/alertify.min.j
 import filesaver from './../../../../node_modules/file-saver/dist/FileSaver.min.js';
 import GIF from './../../../../node_modules/gif.js.optimized/';
 import CanvasToTIFF from './../../libs/canvastotiff.js';
+import { encodeBMP } from '../../libs/bmp.js';
 import Tools_settings_class from "../tools/settings";
 import Tools_translate_class from './../tools/translate.js';
 import { remove_extension } from './../../libs/file-access.js';
-import { createAVIFWorker } from '../../libs/codec-worker.js';
+import { createAVIFWorker, renderGIF } from '../../libs/codec-worker.js';
 
 var instance = null;
 
@@ -910,6 +911,10 @@ class File_save_class {
 		}
 
 		return new Promise(function (resolve, reject) {
+			if (type == 'BMP') {
+				resolve(encodeBMP(canvas));
+				return;
+			}
 			if (type == 'TIFF') {
 				CanvasToTIFF.toBlob(canvas, resolve, "image/tiff");
 				return;
@@ -919,7 +924,6 @@ class File_save_class {
 				PNG: 'image/png',
 				JPG: 'image/jpeg',
 				WEBP: 'image/webp',
-				BMP: 'image/bmp',
 			};
 			var mime = mime_types[type];
 			if (mime == undefined) {
@@ -999,7 +1003,7 @@ class File_save_class {
 
 			var notice = null;
 			if (type == 'AVIF') {
-				notice = alertify.message('Encoding AVIF...', 0);
+				notice = alertify.message(this.Tools_translate.get_text('Encoding AVIF...'), 0);
 			}
 
 			//use result from save dialog, if image and settings are same
@@ -1012,14 +1016,14 @@ class File_save_class {
 				if (notice != null)
 					notice.dismiss();
 				filesaver.saveAs(blob, fname);
-			}).catch(function (error) {
+			}).catch((error) => {
 				if (notice != null)
 					notice.dismiss();
 				console.error(error);
 				if (type == 'AVIF')
-					alertify.error('AVIF encoding is not available in this browser.');
+					alertify.error(this.Tools_translate.get_text('AVIF encoding is not available in this browser.'));
 				else
-					alertify.error('Your browser does not support this format.');
+					alertify.error(this.Tools_translate.get_text('Your browser does not support this format.'));
 			});
 		}
 		else if (type == 'JSON') {
@@ -1035,6 +1039,7 @@ class File_save_class {
 		}
 		else if (type == 'GIF') {
 			//gif
+			if (!/\.gif$/i.test(fname)) fname += '.gif';
 			var cores = navigator.hardwareConcurrency || 4;
 			var gif_settings = {
 				workers: cores,
@@ -1043,8 +1048,6 @@ class File_save_class {
 				width: config.WIDTH,
 				height: config.HEIGHT,
 				dither: 'FloydSteinberg-serpentine',
-				//not in bundle, version is needed to not get old file from browser cache
-				workerScript: './src/js/libs/gifjs/gif.worker.js?v=' + VERSION,
 			};
 			if (config.TRANSPARENCY == true) {
 				gif_settings.transparent = 'rgba(0,0,0,0)';
@@ -1068,10 +1071,11 @@ class File_save_class {
 
 				gif.addFrame(ctx, {copy: true, delay: delay});
 			}
-			gif.render();
 			gif.on('finished', function (blob) {
+				for (const worker of gif.freeWorkers) worker.terminate();
 				filesaver.saveAs(blob, fname);
 			});
+			renderGIF(gif);
 		}
 	}
 	

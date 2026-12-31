@@ -4,6 +4,7 @@ import config from '../src/js/config.js';
 import menu from '../src/js/config-menu.js';
 import shortcuts from '../src/js/config-shortcuts.js';
 import Helper from '../src/js/libs/helpers.js';
+import filesaver from 'file-saver/dist/FileSaver.min.js';
 
 // Browser-global quick saves, remote image search and remote model downloads don't belong here.
 const hidden = new Set([
@@ -27,6 +28,30 @@ for (const target of hidden) delete shortcuts[target];
 const preferences = new Map([['lang', document.documentElement.lang], ['exit_confirm', false]]);
 Helper.prototype.getCookie = name => preferences.get(name) ?? null;
 Helper.prototype.setCookie = (name, value) => preferences.set(name, value);
+
+// In an opaque frame a touch can end without a compatibility click. Handle
+// only stationary single taps on controls. Cancelling touchend suppresses
+// the synthetic click on engines that would otherwise dispatch both.
+let tap;
+document.addEventListener('touchstart', event => {
+	const control = event.target.closest('.mobile_menu button, #tools_container .item, .sidebar_right button');
+	tap = control && event.touches.length === 1 ? { control, point: event.touches[0], time: event.timeStamp } : null;
+}, { passive: true });
+document.addEventListener('touchcancel', () => { tap = null; });
+document.addEventListener('touchmove', event => {
+	if (tap && (event.touches.length !== 1 || Math.hypot(event.touches[0].clientX - tap.point.clientX,
+		event.touches[0].clientY - tap.point.clientY) > 10)) tap = null;
+}, { passive: true });
+document.addEventListener('touchend', event => {
+	const start = tap;
+	tap = null;
+	if (!start || !event.cancelable || event.defaultPrevented || event.touches.length ||
+		event.timeStamp - start.time > 600) return;
+	const end = event.changedTouches[0];
+	if (!start.control.contains(document.elementFromPoint(end.clientX, end.clientY))) return;
+	event.preventDefault();
+	start.control.click();
+}, { passive: false });
 
 // Use the editor's stored-document path. It copies the bitmaps before returning.
 // A bad pixel stream must abort opening before the first layer is installed.
@@ -58,6 +83,9 @@ function connect(event) {
 	window.removeEventListener('message', connect);
 	const port = event.ports[0];
 	const send = message => port.postMessage(message);
+	// Downloads from blob:null are blocked by some sandbox implementations.
+	// Only transfer the encoded bytes to Home, never a URL to navigate to.
+	filesaver.saveAs = (blob, filename) => send({ event: 'download', blob, filename });
 	let ready = false;
 	let previous, saved, savedFile, snapshot;
 	const current = () => app.DocumentFile.get_last_change();
@@ -107,15 +135,18 @@ function connect(event) {
 				if (app.State.queue) await app.State.queue;
 				if (app.State.running_actions) throw new Error('Editor busy');
 				result = { json: app.FileSave.export_as_json() };
-			} else if (op === 'snapshot' || op === 'png') {
+			} else if (op === 'snapshot' || op === 'checkpoint' || op === 'png') {
 				await app.GUI.finish_tool_changes();
 				if (app.State.queue) await app.State.queue;
 				if (app.State.running_actions) throw new Error('Editor busy');
 				if (op === 'png') {
 					result = await app.Embed.export({ type: 'PNG' });
+				} else if (op === 'checkpoint') {
+					result = status();
+					if (result.dirty) result.json = app.FileSave.export_as_json();
 				} else {
 					snapshot = { action: current(), file: app.DocumentFile.file };
-					result = { json: app.FileSave.export_as_json(), detached: savedFile !== snapshot.file };
+					result = { json: app.FileSave.export_as_json(), ...status() };
 				}
 			} else if (op === 'saved') {
 				saved = snapshot.action;

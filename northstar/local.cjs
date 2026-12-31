@@ -5,7 +5,7 @@ const { resolve } = require('node:path');
 const repo = resolve(__dirname, '..');
 const root = process.env.NORTHSTAR_ROOT || resolve(repo, '../../NorthStar');
 const cli = resolve(root, 'packages/tools/ns.mjs');
-const shell = resolve(root, 'packages/test-shell');
+const shell = process.env.NORTHSTAR_TEST_SHELL || resolve(root, 'packages/test-shell');
 if (!existsSync(cli)) throw new Error('Set NORTHSTAR_ROOT to the NorthStar checkout.');
 const args = process.argv.slice(2);
 if (args[0] !== 'build') {

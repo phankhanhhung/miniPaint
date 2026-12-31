@@ -4,7 +4,7 @@ The NorthStar package has its own version in [manifest.json](manifest.json). The
 
 ## Run locally
 
-Use Node 24 and the NorthStar tools and test shell from a sibling checkout. Set `NORTHSTAR_ROOT` if the platform is elsewhere. Build the shell with the matching Home checkout after installing its dependencies. The 0.1.2 walk exercises Home's in-place locale changes and queued export notifications.
+Use Node 24 and the NorthStar tools and test shell from a sibling checkout. Set `NORTHSTAR_ROOT` if the platform is elsewhere. Build the shell with the matching Home checkout after installing its dependencies. Set `NORTHSTAR_TEST_SHELL` to use an existing matching shell build.
 
 ```powershell
 npm ci --ignore-scripts
@@ -12,6 +12,7 @@ node ../../NorthStar/packages/test-shell/build.mjs
 npm run build:northstar
 npm run test:northstar
 npm run walk:northstar
+npm run test:browsers
 npm run preview:northstar
 ```
 
@@ -25,7 +26,17 @@ The preview serves [Home with miniPaint](http://acme.localhost:5196/minipaint/ne
 - The iframe has an opaque origin and a private message channel. Remote model downloads, external image search and browser-global quick saves are disabled. Core controls have Vietnamese translations with English fallback.
 - `npm run build:northstar` packages the app in `dist/version`. It leaves the standalone editor in `dist` intact. The package and the platform registration are separate from production publication.
 
-## 0.1.2 checks
+## 0.1.3 checks
+
+- `npm run test:browsers` runs desktop and touch checks on Chromium, Firefox and WebKit. Install the engines for the Playwright version in NorthStar's tools. To select an engine, run e.g. `npm run test:browsers -- firefox`. On Windows the suite uses Chromium to decode the AVIF bytes produced by WebKit. The touch profiles simulate a phone viewport and touch events. Also check physical phones before removing Preview.
+- A dirty project is checkpointed before the PNG picker opens. Go Back with the picker open, then restore the latest draft. Check that the draft contains the latest layer and the Drive file still has its previous revision.
+- PNG layers, masks and imported images must pass chunk, decompression, checksum and scanline validation. A damaged image or mask must block overwriting the project. A damaged import must leave the active project available.
+- Check Classic Remove and a pixel filter using real worker replies, then exercise animated GIF, BMP, TIFF and layered JSON downloads. The engine passes blobs to its host for downloads without navigating the sandbox.
+- For the live QA runner set `MINIPAINT_BROWSER` to `chromium` (the default), `firefox` or `webkit`. Each run creates its own test files. The retry cases deliberately remove the test browser's cookie between upload and commit, then verify one successful write and a matching download in a fresh session.
+- For a candidate test involving repeated sandbox creation after reload, use the Playwright Chromium headless shell via `CHROME_PATH`. In full Chromium a new sandbox can miss route interception and request the unpublished bundle from the server. The local browser suite serves the package directly without interception.
+- Re-rendering a project in a fresh Firefox profile can change the 16-byte PNG `deBG` chunk. The QA comparison checks its CRC and excludes that metadata from the render hash. Drive attachment downloads must match the original bytes in full.
+
+## Earlier regression coverage
 
 - Live text, including IME composition, is checkpointed without ending the current undo step. Home language changes keep the editor mounted. A cancelled copy or export rechecks any Drive change received while the picker was open.
 - Embedded PNG pixels and masks must pass container checks and decoding before the project can be edited. If opening fails, keep the source and use Drive history to retrieve an intact revision.

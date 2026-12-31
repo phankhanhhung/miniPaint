@@ -34,14 +34,14 @@ class Remove_class extends Base_brush_class {
 
 	stroke_start(e, point, input) {
 		if (this.busy) {
-			alertify.error('Please wait, previous change is still processing.');
+			alertify.error(app.GUI.Tools_translate.get_text('Please wait, previous change is still processing.'));
 			return false;
 		}
 		if (app.Layers.warn_if_locked()) {
 			return false;
 		}
 		if (!app.Layers.has_pixels()) {
-			alertify.error('This layer must contain an image. Please convert it to raster to apply this tool.');
+			alertify.error(app.GUI.Tools_translate.get_text('This layer must contain an image. Please convert it to raster to apply this tool.'));
 			return false;
 		}
 		this.started = true;
@@ -152,14 +152,16 @@ class Remove_class extends Base_brush_class {
 	 * @returns {Promise<*>} result of task, null if it failed
 	 */
 	async with_progress(task) {
-		var notification = alertify.message(this.progress_message + ' 0%', 0);
+		const message = app.GUI.Tools_translate.get_text(this.progress_message);
+		var notification = alertify.message(message + ' 0%', 0);
 		try {
 			return await task((value) => {
-				notification.setContent(this.progress_message + ' ' + Math.round(value * 100) + '%');
+				notification.setContent(message + ' ' + Math.round(value * 100) + '%');
 			});
 		}
 		catch (error) {
-			alertify.error(error.message);
+			console.error(error);
+			alertify.error(app.GUI.Tools_translate.get_text('Could not process this area.'));
 			return null;
 		}
 		finally {
@@ -191,7 +193,7 @@ class Remove_class extends Base_brush_class {
 		//layer changed or was deleted while processing
 		var current = this.Base_layers.get_layer(layer.id);
 		if (current == null || this.Base_layers.get_pixel_source(current) !== source_link) {
-			alertify.error('Layer was changed while processing, change was canceled.');
+			alertify.error(app.GUI.Tools_translate.get_text('Layer was changed while processing, change was canceled.'));
 			return;
 		}
 

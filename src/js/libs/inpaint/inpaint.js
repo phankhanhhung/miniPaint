@@ -3,6 +3,8 @@
  * in a Web Worker and returns a new canvas with the result.
  */
 
+import { createInpaintWorker } from '../codec-worker.js';
+
 var worker = null;
 var request_id = 0;
 var requests = {};
@@ -11,7 +13,7 @@ function get_worker() {
 	if (worker != null)
 		return worker;
 
-	var new_worker = new Worker(new URL('./inpaint-worker.js', import.meta.url));
+	var new_worker = createInpaintWorker();
 	new_worker.onmessage = function (event) {
 		var request = requests[event.data.id];
 		if (request == undefined)

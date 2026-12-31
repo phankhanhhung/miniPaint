@@ -67,7 +67,7 @@ module.exports = [
 		},
 	},
 	{
-		files: ['walk.mjs'],
+		files: ['walk.mjs', 'northstar/browsers.mjs'],
 		languageOptions: { sourceType: 'module', globals: { ...globals.node, ...globals.browser } },
 	},
 ];

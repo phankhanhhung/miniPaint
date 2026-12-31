@@ -11,6 +11,7 @@ import config from './../../config.js';
 import ImageFilters from './../imagefilters.js';
 import { create_canvas } from './../layer-image.js';
 import { clip_rect, get_effect_area, save_effect_area } from './effect-area.js';
+import { createFilterWorker } from '../codec-worker.js';
 import alertify from './../../../../node_modules/alertifyjs/build/alertify.min.js';
 
 const MAX_WORKERS = 8;
@@ -47,7 +48,7 @@ function get_pool_size() {
 
 function create_worker() {
 	var entry = { worker: null, pending: 0 };
-	entry.worker = new Worker(new URL('./filter-worker.js', import.meta.url));
+	entry.worker = createFilterWorker();
 	entry.worker.onmessage = function (event) {
 		var request = requests[event.data.id];
 		if (request == undefined)

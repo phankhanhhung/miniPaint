@@ -173,11 +173,12 @@ async function regressions(page, shell, original) {
 	for (const field of ['data', 'mask']) {
 		const damaged = structuredClone(original);
 		const bytes = Buffer.from(original.data[0].data.split(',')[1], 'base64');
-		const tag = bytes.indexOf('IDAT');
+		const tag = field === 'data' ? bytes.indexOf('IDAT') : bytes.lastIndexOf('IDAT');
 		const end = tag + 4 + bytes.readUInt32BE(tag - 4);
-		// Corrupt the DEFLATE header but keep the chunk checksum correct.
+		// Break either the zlib header or its trailing Adler-32, then repair the chunk CRC.
 		// A signature/CRC check alone must not allow this document to open.
-		bytes[tag + 4] = 0;
+		if (field === 'data') bytes[tag + 4] = 0;
+		else bytes[end - 1] ^= 1;
 		bytes.writeUInt32BE(crc32(bytes.subarray(tag, end)), end);
 		damaged.data[0][field] = 'data:image/png;base64,' + bytes.toString('base64');
 		const json = JSON.stringify(damaged);
@@ -186,6 +187,7 @@ async function regressions(page, shell, original) {
 		await state('error');
 		check('broken ' + field + ' cannot be overwritten', await button('save').isDisabled() &&
 			await button('copy').isDisabled() && !await shell.in('iframe').count() && drive.text(id) === json);
+		if (field === 'data') drive.put('Broken source.png', 'file', bytes);
 	}
 	const masked = structuredClone(original);
 	masked.data[0].mask = original.data[0].data;
@@ -207,6 +209,12 @@ async function regressions(page, shell, original) {
 	f = await frame();
 	check('valid mask alpha survives editing and reopening', alpha.join() === '255,0' &&
 		(await maskPixels()).join() === alpha.join() && JSON.parse(drive.text(id)).data.some(d => d.mask));
+
+	await button('import').click();
+	await page.locator('.disk-row').filter({ hasText: 'Broken source.png' }).dblclick();
+	await state('error');
+	check('a corrupt PNG import leaves the open project and its mask intact',
+		!f.isDetached() && (await maskPixels()).join() === alpha.join() && await button('save').isEnabled());
 
 	await button('new').click();
 	await state('new');
@@ -272,7 +280,27 @@ async function regressions(page, shell, original) {
 	check('the recovered text saves as a new Drive file', !!await until(() => drive.files().some(
 		row => row.name === 'Recovered typing' && row.text.includes('XYZ789Việt') && row.id !== saved.id)));
 
+	// Reload immediately, while the picker is open and before the draft timer.
+	// A real navigation destroys both the current editor and its message port.
+	const typed = drive.files().find(row => row.name === 'Recovered typing');
+	const acceptLeave = dialog => dialog.accept();
+	page.on('dialog', acceptLeave);
+	await f.locator('#layer_duplicate').click();
+	await state('dirty');
+	await button('attach').click();
+	await name.waitFor();
+	await page.reload({ waitUntil: 'domcontentloaded' });
+	await state('saved');
+	const recovery = drafts.locator('option').filter({ hasText: typed.name }).first();
+	await drafts.selectOption({ label: await recovery.textContent() });
+	await state('dirty');
+	f = await frame();
+	const restored = await f.evaluate(() => window.AppConfig.layers.map(layer => layer.data.flat().map(span => span.text).join('')));
+	check('reload at PNG picker restores both Vietnamese layers and keeps the original',
+		restored.length === 2 && restored.every(text => text === actual) && drive.text(typed.id) === typed.text);
+
 	await shell.open('/minipaint/file-' + id);
+	page.off('dialog', acceptLeave);
 	await state('saved');
 	const peer = await shell.another();
 	await peer.goto(page.url());
@@ -328,23 +356,38 @@ async function regressions(page, shell, original) {
 	await f.waitForFunction(() => window.AppConfig.layers.length === 2);
 	check('worker tests run in an opaque frame with two layers', await f.evaluate(() => self.origin === 'null'));
 	for (const type of ['PNG', 'JPG', 'WEBP', 'AVIF', 'PSD']) {
-		const result = await f.evaluate(async format => {
+		const raw = await f.evaluate(async format => {
 			const blob = await window.miniPaint.export({ type: format });
-			const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
-			if (format === 'PSD') return { bytes };
-			const image = await createImageBitmap(blob);
-			const canvas = new OffscreenCanvas(image.width, image.height);
+			return Array.from(new Uint8Array(await blob.arrayBuffer()));
+		}, type);
+		const bytes = Buffer.from(raw);
+		const decode = async ({ type, raw }) => {
+			const image = await createImageBitmap(new Blob([Uint8Array.from(raw)], { type: 'image/' + type.toLowerCase() }));
+			const canvas = document.createElement('canvas');
+			canvas.width = image.width;
+			canvas.height = image.height;
 			const ctx = canvas.getContext('2d');
 			ctx.drawImage(image, 0, 0);
 			const pixel = x => ctx.getImageData(x, 16, 1, 1).data;
 			const valid = image.width === 48 && image.height === 32 && pixel(8)[2] > pixel(8)[0] && pixel(40)[0] > pixel(40)[2];
 			image.close();
-			return { bytes, valid };
-		}, type);
-		const bytes = Buffer.from(result.bytes);
-		check(type + ' export preserves the artwork', type === 'PSD' ? bytes.toString('ascii', 0, 4) === '8BPS' : result.valid);
+			return valid;
+		};
+		// Playwright WebKit on Windows cannot decode AVIF. The matrix runner
+		// decodes the bytes it exported in an independent Chromium process.
+		const decoder = type === 'AVIF' && shell.avifDecoder ? shell.avifDecoder : f;
+		const signatures = {
+			PNG: bytes.toString('hex', 0, 8) === '89504e470d0a1a0a',
+			JPG: bytes.toString('hex', 0, 3) === 'ffd8ff',
+			WEBP: bytes.toString('ascii', 8, 12) === 'WEBP',
+			AVIF: bytes.toString('ascii', 4, 12) === 'ftypavif',
+			PSD: bytes.toString('ascii', 0, 4) === '8BPS',
+		};
+		check(type + ' export preserves the artwork', signatures[type] &&
+			(type === 'PSD' || await decoder.evaluate(decode, { type, raw })));
 		if (type !== 'AVIF') drive.put('Import.' + type, 'file', bytes);
 	}
+	await checkWorkers(page, shell, f);
 	page.once('dialog', dialog => dialog.accept());
 	await button('new').click();
 	await state('new');
@@ -364,4 +407,125 @@ async function regressions(page, shell, original) {
 		check(type + ' import, save and reopen keep dimensions and layers', roundTrip.join() ===
 			(type === 'PSD' ? '48,32,2' : '48,32,1'), roundTrip);
 	}
+
+	// Back from a pending PNG picker used to swallow the 900 ms draft timer.
+	const source = drive.files().find(row => row.name === 'Opened PSD');
+	const path = '/minipaint/file-' + source.id;
+	await page.locator('a[href="/"]').first().click();
+	await page.locator('a[href="' + path + '"]').first().click();
+	await state('saved');
+	f = await frame();
+	await f.locator('#layer_duplicate').click();
+	await state('dirty');
+	await button('attach').click();
+	await name.waitFor();
+	await page.waitForTimeout(1200);
+	await page.goBack();
+	await page.waitForURL(url => url.pathname === '/');
+	const hasDraft = await until(() => shell.disk(async (disk, kind) => {
+		const rows = await disk.heldOf('northstar.minipaint').rows(kind);
+		return rows.some(row => row.value.name === 'Opened PSD' && JSON.parse(row.value.json).layers.length === 3);
+	}, KIND), 4000);
+	check('Back during PNG export retains the latest editable draft', hasDraft && drive.text(source.id) === source.text);
+	if (hasDraft) {
+		await shell.open('/minipaint/new');
+		await state('new');
+		const option = drafts.locator('option').filter({ hasText: 'Opened PSD' }).first();
+		await drafts.selectOption({ label: await option.textContent() });
+		await state('dirty');
+		f = await frame();
+		check('the PNG picker draft reopens independently with all layers', await f.evaluate(() =>
+			window.AppConfig.layers.length === 3) && drive.text(source.id) === source.text);
+	}
+}
+
+async function checkWorkers(page, { check, until }, f) {
+	const warnings = [];
+	page.on('console', message => { if (/Filter workers|using main thread/i.test(message.text())) warnings.push(message.text()); });
+	// Listen for actual replies, including engines where Playwright does not expose worker events.
+	await f.evaluate(() => {
+		window.replies = 0;
+		window.Worker = class extends Worker {
+			constructor(...args) {
+				super(...args);
+				this.addEventListener('message', () => window.replies++);
+			}
+		};
+	});
+	const download = page.waitForEvent('download', { timeout: 12000 });
+	await f.evaluate(() => window.Layers.Base_gui.modules['file/save'].save_action({
+		name: 'frames', type: 'GIF', layers: 'All', quality: 90, delay: 100,
+	}));
+	const file = await download;
+	const gif = await readFile(await file.path());
+	// gif.js pads the last encoder page with zeroes after the trailer.
+	check('GIF worker exports two frames', file.suggestedFilename() === 'frames.gif' && gif.toString('ascii', 0, 6) === 'GIF89a' &&
+		gif.readUInt16LE(6) === 48 && gif.readUInt16LE(8) === 32 &&
+		gif.toString('latin1').split('\x21\xf9\x04').length === 3 && /;\x00*$/.test(gif.toString('latin1')));
+	for (const type of ['BMP', 'TIFF', 'JSON']) {
+		const [download] = await Promise.all([page.waitForEvent('download', { timeout: 12000 }),
+			f.evaluate(type => window.Layers.Base_gui.modules['file/save'].save_action({
+				name: 'Artwork', type, layers: 'All', quality: 90,
+			}), type)]);
+		const data = await readFile(await download.path());
+		const valid = type === 'JSON' ? JSON.parse(data).layers.length === 2 :
+			type === 'BMP' ? data.toString('ascii', 0, 2) === 'BM' && data.readUint32LE(2) === data.length &&
+				data.readInt32LE(18) === 48 && data.readInt32LE(22) === -32 &&
+				data.toString('hex', 122, 126) === 'ba6e02ff' && data.subarray(-4).toString('hex') === '1729ecff' :
+				['49492a00', '4d4d002a'].includes(data.toString('hex', 0, 4));
+		check(type + ' downloads via Save as', valid && download.suggestedFilename().toLowerCase() === 'artwork.' + type.toLowerCase());
+	}
+	check('BMP decodes with correct orientation, colour and alpha', await f.evaluate(async () => {
+		const c = document.createElement('canvas');
+		c.width = 3;
+		c.height = 129;
+		const ctx = c.getContext('2d');
+		ctx.fillStyle = '#ff00ff';
+		ctx.fillRect(1, 0, 1, 1);
+		ctx.fillStyle = 'rgba(0,0,255,0.5)';
+		ctx.fillRect(1, 128, 1, 1);
+		const blob = await window.Layers.Base_gui.modules['file/save'].encode(c, 'BMP', 1);
+		const image = await createImageBitmap(blob);
+		ctx.clearRect(0, 0, 3, 129);
+		ctx.drawImage(image, 0, 0);
+		image.close();
+		const px = y => ctx.getImageData(1, y, 1, 1).data;
+		return px(0).join() === '255,0,255,255' && px(1)[3] === 0 && px(128)[2] === 255 &&
+			Math.abs(px(128)[3] - 128) <= 1;
+	}));
+	await f.evaluate(async () => {
+		const c = document.createElement('canvas');
+		c.width = 320;
+		c.height = 240;
+		const ctx = c.getContext('2d');
+		ctx.fillStyle = '#1057cc';
+		ctx.fillRect(0, 0, 320, 240);
+		ctx.fillStyle = '#dc151d';
+		ctx.fillRect(120, 90, 10, 10);
+		await window.miniPaint.open(c, { name: 'spot.png' });
+		window.replies = 0;
+		await window.Layers.Base_gui.GUI_tools.activate_tool('remove');
+	});
+	const remove = f.locator('#tools_container #remove');
+	check('Vietnamese tooltips are active', (await remove.getAttribute('title')).includes('Xóa vật thể') &&
+		(await f.locator('#tools_container #heal').getAttribute('title')).includes('Cọ phục hồi'));
+	const pixel = () => f.evaluate(() => {
+		const ctx = document.querySelector('#canvas_minipaint').getContext('2d');
+		return [...ctx.getImageData(125, 95, 1, 1).data];
+	});
+	const before = await until(async () => {
+		const rgba = await pixel();
+		return rgba[0] > 170 && rgba[2] < 75 && rgba;
+	});
+	await f.locator('#canvas_minipaint').click({ position: { x: 126, y: 96 } });
+	const removed = await until(async () => (await pixel())[2] > 150 &&
+		await f.evaluate(() => window.replies > 0 && !window.Layers.Base_gui.GUI_tools.tools_modules.remove.object.busy));
+	check('Classic Remove replaces a red spot with blue pixels via a worker', !!before && removed, [before, await pixel()]);
+	await f.evaluate(async () => {
+		window.replies = 0;
+		await window.Layers.Base_gui.modules['effects/solarize'].solarize();
+	});
+	check('filter worker returns changed pixels without synchronous fallback',
+		await until(async () => (await pixel())[0] > 200 && await f.evaluate(() => window.replies > 0)) &&
+		warnings.length === 0, warnings);
 }
