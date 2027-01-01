@@ -63,12 +63,31 @@ export async function walk({ page, shell }) {
 	const bytes = await readFile(await png.path());
 	check('PNG has the project name, signature and dimensions', png.suggestedFilename() === 'Biển xanh.png' &&
 		bytes.toString('hex', 0, 8) === '89504e470d0a1a0a' && bytes.readUInt32BE(16) === 320 && bytes.readUInt32BE(20) === 240);
+	// Hold the background encoder across Save. A late draft must neither
+	// block the explicit snapshot nor recreate a recovery entry after Save.
+	await frame.evaluate(() => {
+		const save = window.FileSave;
+		const original = save.export_draft;
+		save.export_draft = async function () {
+			const json = await original.call(save);
+			await new Promise(resolve => { window.releaseDraft = resolve; });
+			save.export_draft = original;
+			window.draftReturned = true;
+			return json;
+		};
+	});
 	await frame.locator('#layer_duplicate').click();
 	await state('dirty');
+	await frame.waitForFunction(() => typeof window.releaseDraft === 'function');
 	await button('save').click();
-	check('saving edits updates the same project', await until(() =>
+	check('saving edits updates the same project without waiting for a draft', await until(() =>
 		drive.files().length === 1 && JSON.parse(drive.text(file.id)).layers.length === 3));
 	await state('saved');
+	await frame.evaluate(() => window.releaseDraft());
+	await frame.waitForFunction(() => window.draftReturned);
+	await page.waitForTimeout(250);
+	check('a superseded draft cannot recreate the saved project in recovery', await shell.disk(async (disk, kind) =>
+		!(await disk.heldOf('northstar.minipaint').rows(kind)).some(row => row.value.name === 'Biển xanh'), KIND));
 	const other = await shell.elsewhere();
 	await other.open(path);
 	await other.ready('output[data-state="saved"]');

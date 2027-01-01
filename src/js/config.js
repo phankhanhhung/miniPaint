@@ -19,7 +19,22 @@ config.safe_search_can_be_disabled = true;
 config.google_webfonts_key = 'AIzaSyBES3AipG'+'YVYNLtS,Vk-hJ11bbhJ9sTpRbA'.replace(',', '');
 config.layers = [];
 config.layer = null;
-config.need_render = false;
+// Old tools invalidate the whole document by assigning need_render. A
+// camera change can be cheaper. The frame queue unions both requests.
+let dirty = false;
+config.request_frame = null;
+Object.defineProperty(config, 'need_render', {
+	enumerable: true,
+	get() { return dirty; },
+	set(value) {
+		dirty = Boolean(value);
+		if (dirty) config.request_frame?.('document');
+	},
+});
+config.request_view_render = function () {
+	dirty = true;
+	config.request_frame?.('view');
+};
 config.need_render_changed_params = false; // Set specifically when param change in top bar triggered render
 config.mouse = {};
 config.mouse_lock = null;

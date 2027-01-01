@@ -96,6 +96,7 @@ class Base_selection_mask_class {
 		if (this.hidden != hidden) {
 			this.hidden = hidden;
 			this.draw(true);
+			if (!hidden) config.request_frame?.('overlay');
 		}
 	}
 
@@ -974,9 +975,14 @@ class Base_selection_mask_class {
 		this.draw();
 	}
 
-	/**
-	 * moves marching ants, called every frame by main render loop
-	 */
+	next_animation_delay() {
+		if (this.hidden || (this.mask == null && this.preview == null) || this.view_matrix == null) {
+			return Infinity;
+		}
+		return Math.max(0, ANTS_INTERVAL - (performance.now() - this.ants_time));
+	}
+
+	/** Move the selection outline when its next step is due. */
 	animate() {
 		if ((this.mask == null && this.preview == null) || this.view_matrix == null) {
 			return;

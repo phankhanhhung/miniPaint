@@ -138,7 +138,7 @@ function connect(event) {
 				// Background drafts must never commit live text or an unfinished transform.
 				if (app.State.queue) await app.State.queue;
 				if (app.State.running_actions) throw new Error('Editor busy');
-				result = { json: app.FileSave.export_as_json() };
+				result = { json: await app.FileSave.export_draft() };
 			} else if (op === 'snapshot' || op === 'checkpoint' || op === 'png') {
 				await app.GUI.finish_tool_changes();
 				if (app.State.queue) await app.State.queue;

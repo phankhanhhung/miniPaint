@@ -8,6 +8,7 @@ import filesaver from './../../../../node_modules/file-saver/dist/FileSaver.min.
 import GIF from './../../../../node_modules/gif.js.optimized/';
 import CanvasToTIFF from './../../libs/canvastotiff.js';
 import { encodeBMP } from '../../libs/bmp.js';
+import { encode_image } from '../../libs/document-store.js';
 import Tools_settings_class from "../tools/settings";
 import Tools_translate_class from './../tools/translate.js';
 import { remove_extension } from './../../libs/file-access.js';
@@ -1283,6 +1284,41 @@ class File_save_class {
 			}
 		}
 		return data;
+	}
+
+	// Background snapshots use the same immutable pixels as Document_writer.
+	// Freeze mutable metadata before yielding. Retain only the last successful
+	// draft's encodings, so undo history cannot keep old PNGs alive.
+	async export_draft() {
+		const { images, ...metadata } = this.get_document_data();
+		const snapshot = JSON.parse(JSON.stringify(metadata));
+		const next = new WeakMap();
+		const encode = async (source, width, height) => {
+			if (source == null) return null;
+			let item = next.get(source) || this.draft_images?.get(source);
+			if (!item || item.width !== width || item.height !== height) {
+				const blob = await encode_image(source, width, height, true);
+				const data = await new Promise((resolve, reject) => {
+					const reader = new FileReader();
+					reader.onload = () => resolve(reader.result);
+					reader.onerror = () => reject(reader.error);
+					reader.onabort = () => reject(new Error('Draft image read cancelled'));
+					reader.readAsDataURL(blob);
+				});
+				item = { width, height, data };
+			}
+			next.set(source, item);
+			return item.data;
+		};
+		snapshot.data = [];
+		for (const { id, link, width, height, mask } of images) {
+			const item = { id, data: await encode(link, width, height) };
+			if (mask) item.mask = await encode(mask, mask.width, mask.height);
+			snapshot.data.push(item);
+		}
+		const json = JSON.stringify(snapshot, null, "\t");
+		this.draft_images = next;
+		return json;
 	}
 
 	/**

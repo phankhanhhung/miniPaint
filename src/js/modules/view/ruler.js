@@ -26,9 +26,7 @@ class View_ruler_class {
 
 		this.MIN_TICK = 4; //screen pixels between smallest ticks
 		this.LABEL_GAP = 12; //screen pixels between labels
-		this.signature = null;
 		this.pointer = null; //client position
-		this.pointer_frame = null;
 
 		config.ruler_active = this.Tools_settings.get_setting('ruler') == true;
 		this.update_visibility();
@@ -43,12 +41,7 @@ class View_ruler_class {
 			}
 			this.pointer = event.type == 'pointerleave' || event.type == 'pointercancel'
 				? null : { x: event.clientX, y: event.clientY };
-			if (config.ruler_active && this.pointer_frame == null) {
-				this.pointer_frame = requestAnimationFrame(() => {
-					this.pointer_frame = null;
-					this.render_ruler();
-				});
-			}
+			if (config.ruler_active) config.request_frame?.('rulers');
 		};
 		document.addEventListener('pointermove', on_pointer);
 		document.addEventListener('pointerdown', on_pointer);
@@ -73,7 +66,7 @@ class View_ruler_class {
 
 	update_visibility() {
 		document.getElementById('middle_area').classList.toggle('has-ruler', config.ruler_active == true);
-		this.signature = null;
+		this.scales = new WeakMap();
 	}
 
 	/**
@@ -204,13 +197,6 @@ class View_ruler_class {
 			horizontal.pointer = vertical.pointer = null;
 		}
 
-		var signature = JSON.stringify([dpr, units, resolution, style.color, style.fontFamily, horizontal, vertical,
-			ruler_top.width, ruler_top.height, ruler_left.width, ruler_left.height]);
-		if (signature == this.signature) {
-			return;
-		}
-		this.signature = signature;
-
 		var settings = {
 			dpr: dpr,
 			color: style.color,
@@ -218,8 +204,44 @@ class View_ruler_class {
 			factor: this.get_unit_factor(units, resolution),
 			integer: units == 'pixels',
 		};
-		this.draw(ruler_top, horizontal, false, settings);
-		this.draw(ruler_left, vertical, true, settings);
+		this.update_axis(ruler_top, horizontal, false, settings);
+		this.update_axis(ruler_left, vertical, true, settings);
+	}
+
+	// A pointer move affects two narrow strips, not the ticks and labels.
+	update_axis(canvas, ruler, vertical, settings) {
+		const { pointer, ...scale } = ruler;
+		const { width, height } = canvas;
+		const { dpr } = settings;
+		const line = Math.max(1, Math.round(dpr));
+		const pixel = pointer != null && pointer >= 0 && pointer <= ruler.length ? Math.round(pointer * dpr) : null;
+		const key = JSON.stringify([width, height, scale, settings]);
+		let cache = this.scales.get(canvas);
+		const ctx = canvas.getContext('2d');
+		if (!cache || cache.key !== key) {
+			const ticks = cache?.ticks || document.createElement('canvas');
+			if (ticks.width !== width) ticks.width = width;
+			if (ticks.height !== height) ticks.height = height;
+			this.draw(ticks, scale, vertical, settings);
+			cache = { key, ticks, pixel: null };
+			this.scales.set(canvas, cache);
+			ctx.clearRect(0, 0, width, height);
+			ctx.drawImage(ticks, 0, 0);
+		}
+		if (cache.pixel === pixel) return;
+		if (cache.pixel != null) {
+			const rect = vertical ? [0, cache.pixel, width, line] : [cache.pixel, 0, line, height];
+			ctx.clearRect(...rect);
+			ctx.drawImage(cache.ticks, ...rect, ...rect);
+		}
+		cache.pixel = pixel;
+		if (pixel != null) {
+			ctx.fillStyle = settings.color;
+			ctx.globalAlpha = 0.8;
+			if (vertical) ctx.fillRect(0, pixel, ruler.thickness * dpr, line);
+			else ctx.fillRect(pixel, 0, line, ruler.thickness * dpr);
+			ctx.globalAlpha = 1;
+		}
 	}
 
 	/**
@@ -312,13 +334,6 @@ class View_ruler_class {
 			else {
 				fill_rect(position, 0, line, thickness * 0.2);
 			}
-		}
-
-		//pointer
-		if (ruler.pointer != null && ruler.pointer >= 0 && ruler.pointer <= ruler.length) {
-			ctx.globalAlpha = 0.8;
-			fill_rect(ruler.pointer, 0, line, thickness);
-			ctx.globalAlpha = 1;
 		}
 	}
 

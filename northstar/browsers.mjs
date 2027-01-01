@@ -111,6 +111,9 @@ async function touch({ page, shell }) {
 	await shell.ready('output[data-state="new"]');
 	const frame = async () => (await shell.in('iframe').elementHandle()).contentFrame();
 	const f = await frame();
+	const layoutWidth = await f.evaluate(() => innerWidth);
+	const outerWidth = (await shell.in('iframe').boundingBox()).width;
+	check('touch editor uses the full iframe width', Math.abs(layoutWidth - outerWidth) <= 1);
 	const tap = selector => f.locator(selector).tap({ timeout: 6000 });
 	await tap('#left_mobile_menu_button');
 	await f.locator('#tools_container #text').waitFor();
@@ -157,7 +160,11 @@ async function run(name, mobile) {
 		}
 		const launcher = {
 			async launch({ executablePath, ...options }) {
-				const browser = await engines[name].launch(name === 'chromium' ? { ...options, executablePath } : options);
+				// Match the emulated phone's pixel ratio in Chrome's own process.
+				// Chrome 159 otherwise halves the opaque iframe viewport on Windows.
+				const scale = mobile && process.platform === 'win32' ? ['--force-device-scale-factor=2'] : [];
+				const browser = await engines[name].launch(name === 'chromium'
+					? { ...options, executablePath, args: [...(options.args || []), ...scale] } : options);
 				console.log(label, browser.version(), 'miniPaint', app.manifest.version);
 				if (mobile) {
 					const create = browser.newContext.bind(browser);

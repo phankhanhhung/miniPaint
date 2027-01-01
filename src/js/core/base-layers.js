@@ -3,6 +3,7 @@
  * author: Vilius L.
  */
 
+import { frameTask } from "@northstar/frames";
 import app from "./../app.js";
 import config from "./../config.js";
 import Base_gui_class from "./base-gui.js";
@@ -146,6 +147,12 @@ class Base_layers_class {
 			"main"
 		);
 
+		// The editor lives for the lifetime of its iframe. Keep one frame
+		// task for the main canvas, preview, rulers and selection overlay.
+		this.frames = frameTask({ write: (_, regions) => this.render(true, regions) });
+		config.request_frame = region => {
+			if (!this.render_paused) this.frames.request(region);
+		};
 		this.render(true);
 	}
 
@@ -158,12 +165,7 @@ class Base_layers_class {
 	pre_render() {
 		this.ctx.save();
 		zoomView.canvasDefault();
-		this.ctx.clearRect(
-			0,
-			0,
-			config.WIDTH * config.ZOOM,
-			config.HEIGHT * config.ZOOM
-		);
+		this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 		this.ctx_overlay.reset();
 		this.ctx_overlay.clearRect(
 			0,
@@ -200,8 +202,7 @@ class Base_layers_class {
 	 *
 	 * @param {bool} force
 	 */
-	render(force) {
-		var _this = this;
+	render(force, regions) {
 		if (force !== true) {
 			//request render and exit
 			config.need_render = true;
@@ -209,23 +210,24 @@ class Base_layers_class {
 		}
 
 		if (this.render_paused > 0) {
-			//see pause_render(): requested render is done after resume
-			requestAnimationFrame(function () {
-				_this.render(force);
-			});
+			// resume_render() will schedule a full update.
 			return;
 		}
 
+		clearTimeout(this.next_overlay);
+		let view_only = regions?.has('view') && !regions.has('document');
 		if (
 			this.stable_dimensions[0] != config.WIDTH ||
 			this.stable_dimensions[1] != config.HEIGHT
 		) {
 			//dimensions changed - re-init zoom lib
+			view_only = false;
 			this.init_zoom_lib();
 		}
 
 		if (this.filter_renderer.filter_cache_moved && !this.renderer.is_dragging()) {
 			//dragging ended: render layers with filters at exact position
+			view_only = false;
 			this.filter_renderer.filter_cache_moved = false;
 			this.renderer.render_cache = null;
 			config.need_render = true;
@@ -290,12 +292,14 @@ class Base_layers_class {
 				this.render_overlay();
 			}
 
-			//render preview, throttled while dragging
-			if (this.renderer.is_dragging() && performance.now() - this.last_preview_time < this.PREVIEW_DRAG_INTERVAL) {
-				this.preview_pending = true;
-			}
-			else {
-				this.render_preview(layers_sorted);
+			// Zoom and pan move the preview's viewport, not its pixels.
+			if (!view_only || this.preview_pending) {
+				if (this.renderer.is_dragging() && performance.now() - this.last_preview_time < this.PREVIEW_DRAG_INTERVAL) {
+					this.preview_pending = true;
+				}
+				else {
+					this.render_preview(layers_sorted);
+				}
 			}
 			this.Base_gui.GUI_preview.update_view();
 
@@ -304,11 +308,11 @@ class Base_layers_class {
 
 			this.last_zoom = config.ZOOM;
 
-			this.Base_gui.GUI_object.update();
+			if (!view_only) this.Base_gui.GUI_object.update();
 			this.Base_gui.GUI_status_bar.update();
 			this.Base_gui.GUI_status_bar.frame_rendered();
 			this.View_ruler.render_ruler();
-			if (this.Base_gui.GUI_layers) {
+			if (!view_only && this.Base_gui.GUI_layers) {
 				//pixels and masks can change without layers list update
 				this.Base_gui.GUI_layers.update_thumbnails();
 			}
@@ -317,16 +321,23 @@ class Base_layers_class {
 				alertify.error("Rendered with errors.");
 			}
 		}
-		else if (this.preview_pending && !this.renderer.is_dragging()) {
-			this.render_preview(this.renderer.get_screen_layers());
-		}
 		else {
+			if (this.preview_pending && !this.renderer.is_dragging()) {
+				this.render_preview(this.renderer.get_screen_layers());
+			}
+			if (regions?.has('rulers')) this.View_ruler.render_ruler();
 			this.Selection.animate();
 		}
 
-		requestAnimationFrame(function () {
-			_this.render(force);
-		});
+		// No permanent rAF. A visible selection animates at its own cadence.
+		// A deferred preview/filter still needs a final pass when dragging stops.
+		let delay = this.Selection.next_animation_delay();
+		if (this.preview_pending || this.filter_renderer.filter_cache_moved) {
+			delay = Math.min(delay, this.renderer.is_dragging() ? 100 : 0);
+		}
+		if (Number.isFinite(delay)) {
+			this.next_overlay = setTimeout(() => config.request_frame('overlay'), delay);
+		}
 	}
 
 	/**

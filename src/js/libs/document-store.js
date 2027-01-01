@@ -157,9 +157,22 @@ async function put_document(record, blobs) {
  * @param {HTMLImageElement|HTMLCanvasElement} source
  * @param {int} width
  * @param {int} height
+ * @param {boolean} background use an offscreen encoder for draft images if supported
  * @returns {Promise<Blob>}
  */
-async function encode_image(source, width, height) {
+export async function encode_image(source, width, height, background = false) {
+	// HTMLCanvasElement.toBlob may wait for browser idle time on each large
+	// image. OffscreenCanvas can encode a draft independently of idle tasks.
+	if (background && !(source instanceof HTMLCanvasElement)
+		&& typeof OffscreenCanvas === 'function' && OffscreenCanvas.prototype.convertToBlob) {
+		const surface = new OffscreenCanvas(width, height);
+		const context = surface.getContext('2d');
+		if (context) {
+			context.imageSmoothingEnabled = false;
+			context.drawImage(source, 0, 0);
+			return surface.convertToBlob({ type: 'image/png' });
+		}
+	}
 	var canvas = source;
 	if (!(source instanceof HTMLCanvasElement) || source.width != width || source.height != height) {
 		canvas = document.createElement('canvas');

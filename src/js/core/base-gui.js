@@ -294,7 +294,6 @@ class Base_gui_class {
 		var ctx = canvas.getContext("2d");
 
 		var overlay_canvas = document.getElementById('canvas_minipaint_overlay');
-		var overlay_ctx = canvas.getContext("2d");
 
 		var wrapper = document.getElementById('main_wrapper');
 		var page_w = wrapper.clientWidth;
@@ -303,15 +302,16 @@ class Base_gui_class {
 		var w = Math.min(Math.ceil(config.WIDTH * config.ZOOM), page_w);
 		var h = Math.min(Math.ceil(config.HEIGHT * config.ZOOM), page_h);
 
-		canvas.width = w;
-		canvas.height = h;
+		// Even a same-size assignment discards the bitmap. Keep it visible
+		// until pre_render clears the backing surfaces for the next frame.
+		if (canvas.width !== w) canvas.width = w;
+		if (canvas.height !== h) canvas.height = h;
 
 		config.visible_width = w;
 		config.visible_height = h;
 
-		overlay_canvas.width = page_w;
-		overlay_canvas.height = page_h;
-		overlay_ctx.clearRect(0, 0, page_w, page_h);
+		if (overlay_canvas.width !== page_w) overlay_canvas.width = page_w;
+		if (overlay_canvas.height !== page_h) overlay_canvas.height = page_h;
 
 		if(config.ZOOM >= 1) {
 			ctx.imageSmoothingEnabled = false;

@@ -279,7 +279,7 @@ class GUI_preview_class {
 				x: base.x - dx / config.ZOOM,
 				y: base.y - dy / config.ZOOM,
 			};
-			config.need_render = true;
+			config.request_view_render();
 		}, true);
 		window.addEventListener('mouseup', (e) => {
 			if (this.pan_data == null) {
@@ -442,7 +442,7 @@ class GUI_preview_class {
 		zoom_range.value = 100 * Math.log(config.ZOOM) / Math.log(SLIDER_ZOOM);
 		zoom_range.setAttribute('aria-valuetext', zoom_text);
 
-		config.need_render = true;
+		config.request_view_render();
 		this.GUI.prepare_canvas();
 
 		//sleep after last image import, it maybe not be finished yet
@@ -529,7 +529,7 @@ class GUI_preview_class {
 			x: Math.max(0, Math.min(config.WIDTH - area.w, x)),
 			y: Math.max(0, Math.min(config.HEIGHT - area.h, y)),
 		};
-		config.need_render = true;
+		config.request_view_render();
 	}
 
 	/**
@@ -543,8 +543,7 @@ class GUI_preview_class {
 		zoom_data.move_pos = {};
 		zoom_data.move_pos.x = parseInt(x);
 		zoom_data.move_pos.y = parseInt(y);
-		
-		config.need_render = true;
+		config.request_view_render();
 	}
 	
 }

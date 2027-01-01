@@ -205,31 +205,44 @@ export default {
 				if (status.dirty) Object.assign(s, status);
 			}
 		}
+		// An explicit snapshot supersedes a background PNG encode. A storage
+		// write already in progress still has to finish before the newer one.
+		function supersedeDraft(s) {
+			const job = s.capturing;
+			if (!job) return;
+			if (!job.background || job.writing) return job.done;
+			s.capturing = null;
+		}
 		async function capture(s, leaving = false) {
 			if (s.checkpoint) return (await s.checkpoint).draftReady;
 			if (!s.ready || !s.dirty) return true;
 			if (!disk.held || s.busy) return false;
-			if (leaving) await s.capturing;
-			if (s.capturing) return s.capturing;
-			s.capturing = (async () => {
+			if (leaving) await supersedeDraft(s);
+			if (s.capturing) return s.capturing.done;
+			const job = s.capturing = { background: !leaving, writing: false };
+			job.done = (async () => {
 				try {
 					const { json } = await s.editor.request(leaving ? 'snapshot' : 'draft');
+					if (job !== s.capturing) return false;
+					job.writing = true;
 					if (s.dirty) await keep(s, json);
 					return true;
 				} catch {
-					show(s, 'error', t('Chưa giữ được bản nháp. Hãy lưu dự án.', 'Draft unavailable. Save the project.'));
+					if (job === s.capturing) show(s, 'error', t('Chưa giữ được bản nháp. Hãy lưu dự án.', 'Draft unavailable. Save the project.'));
 					return false;
-				} finally { s.capturing = null; }
+				} finally {
+					if (s.capturing === job) s.capturing = null;
+				}
 			})();
-			return s.capturing;
+			return job.done;
 		}
 		// Register the promise before yielding so unmount can finish the local
 		// write without waiting for the user to dismiss a Drive picker.
 		function checkpoint(s, exporting = false) {
 			clearTimeout(s.timer);
 			s.checkpoint = (async () => {
-				await s.capturing;
 				const snapshot = await s.editor.request(exporting ? 'checkpoint' : 'snapshot');
+				await supersedeDraft(s);
 				let draftReady = true;
 				if (snapshot.dirty && !s.file?.readOnly && disk.held) {
 					try { await keep(s, snapshot.json); }
@@ -241,7 +254,12 @@ export default {
 		}
 		function schedule(s) {
 			clearTimeout(s.timer);
-			if (s.dirty) s.timer = setTimeout(() => capture(s), 900);
+			// Edits made during PNG encoding need their own snapshot. A pending
+			// capture started before those edits and cannot include them.
+			if (s.dirty) s.timer = setTimeout(() => {
+				if (s.capturing) schedule(s);
+				else capture(s);
+			}, 900);
 			else keep(s)?.catch(() => {});
 		}
 
@@ -346,7 +364,7 @@ export default {
 				if (before.busy) return;
 				before.busy = true;
 				clearTimeout(before.timer);
-				await before.capturing;
+				await before.capturing?.done;
 				before.editor?.close();
 			}
 			const s = current = {
