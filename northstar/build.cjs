@@ -14,6 +14,7 @@ async function build() {
 	fs.rmSync(out, { recursive: true, force: true });
 	fs.mkdirSync(engine, { recursive: true });
 	fs.writeFileSync(path.join(out, 'template.js'), 'export default ' + JSON.stringify(body) + ';\n');
+	fs.copyFileSync(path.join(__dirname, 'file-bar.js'), path.join(out, 'file-bar.js'));
 	for (const file of ['app', 'project']) {
 		fs.copyFileSync(path.join(__dirname, file + '.mjs'), path.join(out, file + '.js'));
 	}

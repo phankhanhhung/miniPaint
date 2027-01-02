@@ -257,9 +257,12 @@ async function regressions(page, shell, original) {
 	// The automatic draft must not end the current composition or commit an undo step.
 	await f.evaluate(() => {
 		const input = document.querySelector('#text_tool_keyboard_input');
+		// Touch devices keep the whole layer in the textarea. Desktop uses
+		// an empty field. In both cases the IME only replaces its own range.
+		const start = input.selectionStart;
 		input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
 		for (const value of ['V', 'Vi', 'Việ']) {
-			input.value = value;
+			input.setRangeText(value, start, input.selectionEnd, 'end');
 			input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: value }));
 		}
 	});
@@ -270,12 +273,11 @@ async function regressions(page, shell, original) {
 	check('the background draft contains live Vietnamese composition before leaving', checkpoint);
 	await f.evaluate(() => {
 		const input = document.querySelector('#text_tool_keyboard_input');
-		input.value = 'Việt';
-		input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: input.value }));
+		input.setRangeText('Việt', input.selectionEnd - 'Việ'.length, input.selectionEnd, 'end');
+		input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'Việt' }));
 	});
 	const actual = await textOf(f);
-	check('a draft during IME does not duplicate the composition', actual.includes('XYZ789Việt') &&
-		!actual.includes('ViệViệt'));
+	check('a draft during IME does not duplicate the composition', actual === edited.replace('XYZ789', 'XYZ789Việt'));
 	const locale = page.locator('.topbar select').first();
 	await locale.selectOption('en');
 	await shell.ready('[data-action="save"]:text-is("Save")');

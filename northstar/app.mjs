@@ -1,3 +1,4 @@
+import { fileBar } from './file-bar.js';
 import template from './template.js';
 import { KIND, readProject, writeProject, imageType, checkPNG } from './project.js';
 
@@ -110,19 +111,7 @@ export default {
 		const root = target.attachShadow({ mode: 'open' });
 		root.innerHTML = `<style>
 			:host{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;background:#24262b;color:#f5f6f8;font:13px system-ui,sans-serif}
-			header{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 12px;background:#202226;border-bottom:1px solid #40434a}
-			strong{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-			button,select{font:inherit;font-weight:500;color:inherit;background:#353941;border:1px solid #494e58;padding:6px 10px;border-radius:6px;cursor:pointer;max-width:220px}
-			button:hover:enabled,select:hover{background:#494f5b}
-			button:disabled{cursor:default;opacity:.48}
-			[data-action=save]{background:#1160cd;border-color:#337cda;color:white}
-			[data-action=save]:hover:enabled{background:#2975dc}
-			button:focus-visible,select:focus-visible{outline:2px solid #8ac2ff;outline-offset:1px}
-			.status{flex:1;min-width:110px;color:#b6c3d2;font-size:12px;padding:0 6px;overflow-wrap:anywhere}
-			.status span{display:block}
-			output[data-state=error],output[data-state=conflict],[data-png=error],[data-png=waiting]{color:#ffb48c}
 			iframe{display:block;flex:1;width:100%;min-height:0;border:0}
-			@media(max-width:650px){header{gap:4px;padding:5px}button,select{font-size:12px;padding:5px 7px}strong{max-width:120px}}
 		</style><header>
 			<strong></strong><div class="status"><output aria-live="polite"></output><span role="status"></span></div>
 			<button data-action="new"></button>
@@ -142,7 +131,12 @@ export default {
 		button('import').hidden = !disk.pickAttachment;
 		button('attach').hidden = !disk.saveAttachment;
 		button('open').hidden = !disk.pickFile;
+		const languageOfBar = fileBar(root.querySelector('header'), {
+			name, status: root.querySelector('.status'), drafts, save: button('save'),
+			actions: ['new', 'open', 'import', 'copy', 'png', 'attach'].map(button), locale: host.locale, signal,
+		});
 		function labels() {
+			languageOfBar(vi ? 'vi' : 'en');
 			button('new').textContent = t('Tạo mới', 'New');
 			button('open').textContent = t('Mở dự án', 'Open project');
 			button('import').textContent = t('Nhập ảnh', 'Import image');
