@@ -242,8 +242,15 @@ class Base_touch_class {
 			this.start.moved = true;
 		}
 		var time = performance.now() - this.start.time;
-		var hold_time = this.start.moved ? HOLD_TIME : HOLD_TIME_STILL;
+		// Let an embedded editor claim a stationary hold before replaying
+		// pointerdown. A stroke or second finger still takes the normal path.
+		const context = !this.start.moved && app.canvasContext?.enabled();
+		var hold_time = this.start.moved ? HOLD_TIME : context ? 480 : HOLD_TIME_STILL;
 		if (time >= hold_time) {
+			if (context && app.canvasContext.open(this.start.x, this.start.y)) {
+				this.block();
+				return;
+			}
 			this.release();
 			return;
 		}
@@ -318,6 +325,7 @@ class Base_touch_class {
 	 * @returns {boolean} false if there was nothing to close
 	 */
 	close_opened(only_panels) {
+		if (app.canvasContext?.close()) return true;
 		var { GUI_panels, GUI_menu, GUI_tools, GUI_colors } = app.GUI;
 		var is_closed = GUI_panels.close_drawers();
 		if (only_panels) {

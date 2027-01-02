@@ -26,6 +26,15 @@ The preview serves [Home with miniPaint](http://acme.localhost:5196/minipaint/ne
 - The iframe has an opaque origin and a private message channel. Remote model downloads, external image search and browser-global quick saves are disabled. Core controls have Vietnamese translations with English fallback.
 - `npm run build:northstar` packages the app in `dist/version`. It leaves the standalone editor in `dist` intact. The package and the platform registration are separate from production publication.
 
+## 0.1.10 · Context menus and keyboard controls
+
+Right-click the canvas, a layer, a tool or either ruler. Use the **•••** button in Layers for the active selection. Shift+F10 opens the menu for a focused layer or tool, or for the canvas. Arrow keys, Home, End and Tab move through controls. Escape cancels. On touchscreens hold a stationary finger on the canvas, a tool or a layer. Clone and sampled Heal retain their own source gesture. A second finger before the hold completes starts a viewport gesture.
+
+- With Move (V), pick the visible layer under the pointer or transform the current layer. With Brush (B), choose a preset, size, hardness and spacing. Press X to swap colors, D for defaults, and 1–9 or 0 for 10–100% brush opacity. Two digits within 600 ms set a percentage. Text (T) offers font and style controls.
+- Right-click a selection for Feather, Fill, Layer via Copy or Cut, and Stroke. Stroke adds a separate layer. The project copy and paste commands keep a raster copy in this editor frame only. Use Duplicate for editable text or layer properties.
+- Ctrl/Cmd+J copies a layer or selected pixels. Ctrl/Cmd+G groups selected layers, Ctrl/Cmd+Shift+G ungroups, Ctrl/Cmd+/ toggles locking and F2 renames. Use N for a new layer or Alt+T for Free Transform if browser shortcuts take priority. Open Help → Keyboard Shortcuts to see the bindings.
+- Run `node northstar/browsers.mjs --context chromium firefox webkit` after packaging. These checks cover both languages, narrow layouts, simulated touch, layer targeting, keyboard, reversible edits and fresh Drive profiles. Compare the saved PNGs byte for byte and compare decoded RGBA hashes across fresh profiles. Screenshots stay in `.northstar/context`.
+
 ## 0.1.4 touch text checks
 
 - Run `npm test -- tests/smoke/touch.spec.js tests/smoke/text.spec.js` for Chromium's IME replacement commands, touch gestures, text history and desktop editing.

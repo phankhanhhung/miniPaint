@@ -241,7 +241,7 @@ class View_guides_class {
 				name: 'New guide',
 			};
 		}
-		else if (event.target.closest('#main_wrapper') != null && this.can_move_guides()) {
+		else if (!this.locked && event.target.closest('#main_wrapper') != null && this.can_move_guides()) {
 			var index = this.find_guide(event);
 			if (index === null) {
 				return;

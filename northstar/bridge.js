@@ -5,6 +5,7 @@ import menu from '../src/js/config-menu.js';
 import shortcuts from '../src/js/config-shortcuts.js';
 import Helper from '../src/js/libs/helpers.js';
 import filesaver from 'file-saver/dist/FileSaver.min.js';
+import { installContext } from './context.js';
 
 // Browser-global quick saves, remote image search and remote model downloads don't belong here.
 const hidden = new Set([
@@ -25,6 +26,13 @@ function prune(items) {
 prune(menu);
 config.TOOLS.find(tool => tool.name === 'remove').attributes.method = { value: 'Classic', values: ['Classic'] };
 for (const target of hidden) delete shortcuts[target];
+// Keep the existing alternatives for shortcuts reserved by a browser window.
+shortcuts['layer/new.new'].push('Ctrl+Shift+N');
+shortcuts['layer/rename.rename'] = ['F2'];
+shortcuts['layer/lock.toggle'] = ['Ctrl+/'];
+shortcuts['edit/fill.fill'].push('Shift+F5');
+menu.find(item => item.name === 'Edit').children.push({ name: 'Swap foreground and background', target: 'edit/colors.swap' });
+shortcuts['edit/colors.swap'] = ['X'];
 const preferences = new Map([['lang', document.documentElement.lang], ['exit_confirm', false]]);
 Helper.prototype.getCookie = name => preferences.get(name) ?? null;
 Helper.prototype.setCookie = (name, value) => preferences.set(name, value);
@@ -87,6 +95,7 @@ function connect(event) {
 	// Only transfer the encoded bytes to Home, never a URL to navigate to.
 	filesaver.saveAs = (blob, filename) => send({ event: 'download', blob, filename });
 	let ready = false;
+	const context = installContext(() => ready);
 	let previous, saved, savedFile, snapshot;
 	const current = () => app.DocumentFile.get_last_change();
 	const liveText = () => {
@@ -131,7 +140,9 @@ function connect(event) {
 				if (!payload.unsaved) app.DocumentFile.mark_saved(file);
 				ready = true;
 			} else if (op === 'locale') {
+				context.close();
 				app.GUI.Tools_translate.translate(payload);
+				context.translate();
 			} else if (op === 'status') {
 				result = status();
 			} else if (op === 'draft') {

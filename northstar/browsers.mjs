@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { contextWalk } from './context-walk.mjs';
 
 const platform = process.env.NORTHSTAR_ROOT || resolve(import.meta.dirname, '../../../NorthStar');
 const shellRoot = process.env.NORTHSTAR_TEST_SHELL || resolve(platform, 'packages/test-shell');
@@ -156,7 +157,8 @@ async function run(name, mobile) {
 	let decoder;
 	try {
 		let walk = mobile ? { drive: true, walk: touch } : desktop;
-		if (!mobile && name === 'webkit' && process.platform === 'win32') {
+		if (contextOnly) walk = { drive: true, walk: args => contextWalk(args, mobile) };
+		if (!contextOnly && !mobile && name === 'webkit' && process.platform === 'win32') {
 			decoder = await engines.chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
 			const avifDecoder = await decoder.newPage();
 			walk = { ...desktop, walk: args => desktop.walk({ ...args, shell: { ...args.shell, avifDecoder } }) };
@@ -177,7 +179,8 @@ async function run(name, mobile) {
 				return browser;
 			},
 		};
-		const result = await runWalk({ chromium: launcher, app, apps: [app], walk, say: console.log });
+		const result = await runWalk({ chromium: launcher, app, apps: [app], walk, say: console.log,
+			shots: contextOnly ? resolve(import.meta.dirname, '../.northstar/context', name) : undefined });
 		console.log(label, result.passed.length, 'passed,', result.failed.length, 'failed in', result.seconds, 's');
 		if (result.failed.length) process.exitCode = 1;
 	} catch (error) {
@@ -188,7 +191,8 @@ async function run(name, mobile) {
 	}
 }
 
-const selected = process.argv.slice(2);
+const contextOnly = process.argv.includes('--context');
+const selected = process.argv.slice(2).filter(arg => arg !== '--context');
 for (const name of selected.length ? selected : ['chromium', 'firefox', 'webkit']) {
 	await run(name, false);
 	await run(name, true);
