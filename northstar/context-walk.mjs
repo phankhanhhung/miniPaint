@@ -26,6 +26,14 @@ export async function contextWalk({ page, shell }, mobile) {
 	const f = await editor();
 	const canvas = f.locator('#canvas_minipaint');
 	const menu = f.locator('#ns-context');
+	const snapshot = () => f.evaluate(() => window.FileSave.export_as_json());
+	// Browser touch input also generates touchend and the compatibility click
+	// on release. Dispatching pointer events alone misses accidental commands.
+	const touch = mobile && page.context().browser().browserType().name() === 'chromium'
+		? await page.context().newCDPSession(page) : null;
+	const send = (type, points = []) => touch.send('Input.dispatchTouchEvent', {
+		type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+	});
 	if (!mobile) {
 		// Home still owns the keyboard on the first secondary click. Do not
 		// focus the iframe from the test to make Escape work.
@@ -52,6 +60,43 @@ export async function contextWalk({ page, shell }, mobile) {
 		return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
 			node.scrollWidth <= node.clientWidth + 1 && [...node.querySelectorAll('button')].every(b => b.scrollWidth <= b.clientWidth + 1);
 	});
+	if (touch) {
+		const box = await f.locator('#main_wrapper').boundingBox();
+		const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+		const before = await snapshot();
+		await send('touchStart', [[x - 70, y]]);
+		for (let i = 1; i <= 14; i++) await send('touchMove', [[x - 70 + i * 10, y + 40 * Math.sin(i / 3)]]);
+		await send('touchEnd');
+		await shell.ready('output[data-state="dirty"]');
+		const stroke = await snapshot();
+		check('one finger paints a brush stroke', stroke !== before && await f.evaluate(() => window.AppConfig.layer.type === 'brush'));
+		const zoom = () => f.evaluate(() => window.AppConfig.ZOOM);
+		const initial = await zoom();
+		for (const [from, to] of [[40, 80], [80, 40]]) {
+			await send('touchStart', [[x - from, y]]);
+			await page.waitForTimeout(145);
+			await send('touchStart', [[x - from, y], [x + from, y]]);
+			for (let i = 1; i <= 8; i++) {
+				const r = from + (to - from) * i / 8;
+				await send('touchMove', [[x - r, y], [x + r, y]]);
+			}
+			await send('touchEnd');
+			const expected = to > from ? 2 * initial : initial;
+			check('pinch to ' + expected + ' preserves brush data', Math.abs(await zoom() - expected) < .01 &&
+				!await menu.count() && await snapshot() === stroke);
+		}
+		await shell.in('[data-action="save"]').tap();
+		await page.locator('.disk-name input').fill('Pinch');
+		await page.locator('.disk-foot button[type=submit]:enabled').tap();
+		await shell.ready('output[data-state="saved"]');
+		const file = await shell.until(() => drive.files().find(item => item.name === 'Pinch'));
+		const fresh = await shell.elsewhere();
+		await fresh.open('/minipaint/file-' + file.id);
+		await fresh.ready('output[data-state="saved"]');
+		const restored = await (await fresh.in('iframe').elementHandle()).contentFrame();
+		check('fresh Drive open restores every brush point', await restored.evaluate(() => window.FileSave.export_as_json()) === stroke);
+		await page.bringToFront();
+	}
 	await f.evaluate(async () => {
 		const image = document.createElement('canvas');
 		image.width = 320;
@@ -62,16 +107,33 @@ export async function contextWalk({ page, shell }, mobile) {
 		await window.miniPaint.open(image, { name: 'Biển.png' });
 	});
 	await shell.ready('output[data-state="dirty"]');
-	const snapshot = () => f.evaluate(() => window.FileSave.export_as_json());
 	if (mobile) {
 		const before = await snapshot();
 		const hold = async (target, cancel) => {
-			// Synthetic pointer sequence goes through the normal gesture recognizer.
+			await target.scrollIntoViewIfNeeded();
+			assert(await shell.until(() => target.evaluate(el => {
+				const rect = el.getBoundingClientRect();
+				return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+			})), 'hold target must be reachable, including below the layers toolbar');
+			if (touch) {
+				const box = await target.boundingBox();
+				const x = box.x + box.width / 2, y = box.y + box.height / 2;
+				await send('touchStart', [[x, y]]);
+				if (cancel) await send('touchStart', [[x, y], [x + 30, y]]);
+				await page.waitForTimeout(650);
+				await send('touchEnd');
+				return;
+			}
+			// Firefox and WebKit have no CDP touch input.
 			await target.evaluate(async (element, cancel) => {
 				const rect = element.getBoundingClientRect();
 				const send = (type, pointerId) => element.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true,
-					pointerType: 'touch', isPrimary: pointerId === 10, pointerId, clientX: rect.x + 5 * pointerId, clientY: rect.y + 80 }));
+					pointerType: 'touch', isPrimary: pointerId === 10, pointerId,
+					clientX: rect.x + rect.width / 2 + (pointerId - 10) * 20, clientY: rect.y + rect.height / 2 }));
 				send('pointerdown', 10);
+				if (element.closest('#layers')) element.dispatchEvent(new PointerEvent('pointermove', {
+					bubbles: true, pointerType: 'mouse', pointerId: 1, clientX: 1, clientY: 1,
+				}));
 				if (cancel) send('pointerdown', 11);
 				await new Promise(resolve => setTimeout(resolve, 560));
 				if (cancel) send('pointerup', 11);
@@ -84,13 +146,18 @@ export async function contextWalk({ page, shell }, mobile) {
 		await menu.waitFor();
 		check('long press does not paint and fits mobile', await bounds() && before === await snapshot());
 		await shell.shot('touch');
+		await menu.locator('.ns-context-header button').tap();
+		check('dismiss without changing the drawing', !await menu.count() && before === await snapshot());
+		await hold(canvas, false);
 		await cmd('layer/duplicate.via_copy').tap();
 		await layers(2);
 		check('one tap runs the command once', !await menu.count());
 		await f.locator('#mobile_menu_button').tap();
-		await hold(f.locator('#layers .item[data-id]').last(), false);
+		const duplicate = await snapshot();
+		await hold(f.locator('#layers .item[data-id] .layer_name').last(), false);
 		await menu.waitFor();
-		check('layer hold opens its own menu', await bounds() && await cmd('layer/rename.rename').isVisible());
+		check('layer hold opens its own menu without executing a command on release',
+			await bounds() && await cmd('layer/rename.rename').isVisible() && duplicate === await snapshot());
 		await cmd('layer/lock.toggle').tap();
 		check('touch command targets only the pressed row', await shell.until(() => f.evaluate(() =>
 			window.AppConfig.layer.locked && window.AppConfig.layers.filter(l => l.locked).length === 1)));

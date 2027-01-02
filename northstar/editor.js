@@ -99,7 +99,21 @@ body.theme-light #ns-context button[data-command="layer/delete.delete"]:enabled 
   background: var(--ec-surface-2); color: var(--ec-text); font: inherit; padding: 0 5px;
 }
 #ns-context :focus-visible { outline: 2px solid var(--ec-accent); outline-offset: -2px; }
+#ns-context .ns-context-header {
+  position: sticky; top: -5px; z-index: 1; display: flex; align-items: center;
+  background: var(--ec-surface); border-bottom: 1px solid var(--ec-border);
+}
+#ns-context .ns-context-header strong { flex: 1; min-width: 0; }
+#ns-context .ns-context-header button {
+  flex: none; width: 44px; height: 44px; justify-content: center; padding: 0; font-size: 22px;
+}
 @media (pointer:coarse) {
+  /* The touch toolbar can be taller than the shrunken Layers panel.
+     Keep the rows in their own scroll area below the controls. */
+  .sidebar_right .block.layers:not(.hidden) { flex-shrink: 0; }
+  .sidebar_right #layers_base .layers_head { position: static; }
+  .sidebar_right #layers_base .layers_list { max-height: max(140px, 40vh); overflow-y: auto; }
+  #main_wrapper, #layers .item, #tools_container .item { -webkit-touch-callout: none; }
   #ns-context :is(button,label) { min-height: 42px; }
   #ns-context :is(input,select) { height: 34px; font-size: 16px; }
 }

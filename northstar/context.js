@@ -133,7 +133,18 @@ export function installContext(ready) {
 		menu.setAttribute('aria-label', title);
 		const heading = el('strong', title);
 		heading.title = title;
-		menu.append(heading);
+		if (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0) {
+			// The menu can fill the iframe, leaving no usable outside tap target.
+			const header = el('div');
+			header.className = 'ns-context-header';
+			const dismiss = el('button', '×');
+			dismiss.type = 'button';
+			dismiss.setAttribute('role', 'menuitem');
+			dismiss.setAttribute('aria-label', t('Đóng menu', 'Close menu'));
+			dismiss.addEventListener('click', () => close());
+			header.append(heading, dismiss);
+			menu.append(header);
+		} else menu.append(heading);
 		const ui = controls(menu, async action => {
 			if (menu !== panel) return;
 			close();
@@ -194,7 +205,7 @@ export function installContext(ready) {
 		menu.style.top = Math.max(5, Math.min(y, innerHeight - menu.offsetHeight - 5)) + 'px';
 		// A secondary press may be the first interaction inside Home's iframe.
 		// Claim keyboard focus without committing a live text selection.
-		if (keyboard) menu.querySelector('button:enabled')?.focus({ preventScroll: true });
+		if (keyboard) menu.querySelector('button[data-command]:enabled')?.focus({ preventScroll: true });
 		else if (!document.hasFocus() || !previous?.matches(editable)) menu.focus({ preventScroll: true });
 		return true;
 	}
@@ -280,9 +291,17 @@ export function installContext(ready) {
 		}
 	}, true);
 	window.addEventListener('pointermove', e => {
-		if (pressed && Math.hypot(e.clientX - pressed.clientX, e.clientY - pressed.clientY) > 7) cancelHold();
+		// WebKit can emit a mouse move while the layers drawer is animating.
+		if (pressed?.pointerId === e.pointerId && Math.hypot(e.clientX - pressed.clientX, e.clientY - pressed.clientY) > 7) cancelHold();
 	}, true);
-	for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, cancelHold, true);
+	for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, e => {
+		if (pressed?.pointerId === e.pointerId) cancelHold();
+	}, true);
+	// The touch ends on the original row/tool. A compatibility click can hit
+	// the freshly opened menu at the same coordinates and run a command.
+	window.addEventListener('touchend', e => {
+		if (panel && e.cancelable && e.target.closest(row + ',' + tools)) e.preventDefault();
+	}, { capture: true, passive: false });
 	window.addEventListener('click', e => {
 		if (panel && !panel.contains(e.target)) {
 			e.preventDefault();
