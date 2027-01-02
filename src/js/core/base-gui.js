@@ -302,6 +302,11 @@ class Base_gui_class {
 		var w = Math.min(Math.ceil(config.WIDTH * config.ZOOM), page_w);
 		var h = Math.min(Math.ceil(config.HEIGHT * config.ZOOM), page_h);
 
+		// Home may hide the iframe between a resize and the next queued
+		// frame. A zero-sized surface would erase the last bitmap and make
+		// cached layers invalid drawImage sources. Resume on visible resize.
+		if (w <= 0 || h <= 0) return;
+
 		// Even a same-size assignment discards the bitmap. Keep it visible
 		// until pre_render clears the backing surfaces for the next frame.
 		if (canvas.width !== w) canvas.width = w;

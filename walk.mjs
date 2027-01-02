@@ -93,6 +93,27 @@ export async function walk({ page, shell }) {
 	await other.ready('output[data-state="saved"]');
 	const otherFrame = await (await other.in('iframe').elementHandle()).contentFrame();
 	check('a fresh browser sees the three layers', await otherFrame.evaluate(() => window.AppConfig.layers.length === 3));
+	// A pending frame can run as Home hides the previous editor during a
+	// route change. Three layers exercise the compositor's bitmap cache.
+	check('a zero-size viewport keeps all three layers and restores the canvas', await otherFrame.evaluate(() => {
+		const wrapper = document.getElementById('main_wrapper');
+		const canvas = document.getElementById('canvas_minipaint');
+		const display = wrapper.style.display;
+		const paint = () => {
+			window.dispatchEvent(new Event('resize'));
+			window.Layers.render(true);
+			return canvas.toDataURL();
+		};
+		const before = paint();
+		let kept;
+		try {
+			wrapper.style.display = 'none';
+			kept = paint() === before;
+		} finally {
+			wrapper.style.display = display;
+		}
+		return paint() === before && kept && before !== 'data:,' && window.AppConfig.layers.length === 3;
+	}));
 	const locked = drive.put('Tham khảo', KIND, file.text, { readOnly: true });
 	await shell.open('/minipaint/file-' + locked);
 	await state('readonly');
