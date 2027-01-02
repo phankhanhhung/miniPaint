@@ -1,5 +1,6 @@
 import { fileBar } from './file-bar.js';
 import template from './template.js';
+import editorStyle from './editor.js';
 import { KIND, readProject, writeProject, imageType, checkPNG } from './project.js';
 
 const engine = new URL('./engine/', import.meta.url);
@@ -75,7 +76,8 @@ function connect(frame, locale, onEvent) {
 		script-src ${engine.href} 'wasm-unsafe-eval'; style-src 'unsafe-inline';
 		img-src ${engine.href} data: blob:; font-src data: blob:; worker-src blob: ${engine.href};
 		connect-src ${engine.href} data: blob:; base-uri ${engine.href}">
-	<base href="${engine.href}"><script src="dist/bundle.js"></script></head>
+	<base href="${engine.href}"><script src="dist/bundle.js"></script>
+	<style>${editorStyle}</style></head>
 	<body class="theme-dark">${template}</body></html>`;
 	return {
 		ready,
