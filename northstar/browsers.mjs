@@ -142,8 +142,11 @@ async function touch({ page, shell }) {
 		return layers.length === 2 && layers.every(layer => layer.type === 'text' &&
 			layer.data.flat().map(span => span.text).join('') === 'Tiếng Việt');
 	}));
+	await shell.in('.file-toggle').tap();
+	await shell.ready('.file-actions:popover-open');
 	const download = page.waitForEvent('download');
 	await shell.in('[data-action="png"]').tap();
+	check('export closes the File menu', await until(() => shell.in('.file-actions').isHidden()));
 	const bytes = readFileSync(await (await download).path());
 	check('touch export downloads a PNG', bytes.toString('hex', 0, 8) === '89504e470d0a1a0a');
 }

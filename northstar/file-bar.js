@@ -73,9 +73,11 @@ export function fileBar(header, { name, status, save, drafts, actions, locale, s
   commands.addEventListener('beforetoggle', event => {
     if (event.newState === 'open') place(commands, menu, true)
   })
+  // Save and export handlers can disable their own button synchronously.
+  // Dismiss on the way in, before the busy state changes which buttons match.
   commands.addEventListener('click', event => {
     if (event.target.closest('button:enabled') && commands.matches(':popover-open')) commands.hidePopover()
-  })
+  }, { capture: true })
   // Use the width actually available inside Home (rail, split view and docks).
   // Switch the same nodes between inline and popover so focus, access checks,
   // local drafts and in-flight actions never depend on a second set of buttons.
@@ -136,8 +138,9 @@ header.ns-file{container:file / inline-size;display:block;flex:none;min-width:0;
  .ns-file .file-state{order:3;flex:1 0 100%;margin:0;padding-inline:3px;font-size:11.5px}
  .ns-file .file-drafts{max-width:118px;font-size:12px;padding-inline:5px}
 }
-@container file (max-width:340px){
+@container file (max-width:440px){
+ .ns-file button.file-title{flex-basis:calc(100% - 144px)}
  .ns-file .file-drafts{order:2;max-width:45%}
- .ns-file .file-state{flex:1 1 45%}
+ .ns-file .file-row:has(.file-drafts:not([hidden])) .file-state{flex:1 1 45%}
 }
 `
