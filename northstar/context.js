@@ -192,7 +192,10 @@ export function installContext(ready) {
 		document.body.append(menu);
 		menu.style.left = Math.max(5, Math.min(x, innerWidth - menu.offsetWidth - 5)) + 'px';
 		menu.style.top = Math.max(5, Math.min(y, innerHeight - menu.offsetHeight - 5)) + 'px';
+		// A secondary press may be the first interaction inside Home's iframe.
+		// Claim keyboard focus without committing a live text selection.
 		if (keyboard) menu.querySelector('button:enabled')?.focus({ preventScroll: true });
+		else if (!document.hasFocus() || !previous?.matches(editable)) menu.focus({ preventScroll: true });
 		return true;
 	}
 

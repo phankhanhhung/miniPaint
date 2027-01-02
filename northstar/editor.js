@@ -65,7 +65,7 @@ html body:is(.theme-dark,.theme-light) {
 #ns-layer-menu { color: var(--ec-text); font: bold 10px/1 system-ui, sans-serif; }
 #ns-layer-menu[aria-expanded="true"] { color: var(--ec-accent); background-color: var(--ec-accent-soft); }
 #ns-context {
-  position: fixed; z-index: 100000; inset: 5px auto auto 5px;
+  position: fixed; z-index: 100000; inset: 5px auto auto 5px; outline: none;
   display: flex; flex-direction: column; gap: 1px;
   box-sizing: border-box; width: min(286px, 100vw - 10px);
   max-height: calc(100vh - 10px); overflow: auto; overscroll-behavior: contain;

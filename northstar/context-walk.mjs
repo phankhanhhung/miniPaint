@@ -26,6 +26,17 @@ export async function contextWalk({ page, shell }, mobile) {
 	const f = await editor();
 	const canvas = f.locator('#canvas_minipaint');
 	const menu = f.locator('#ns-context');
+	if (!mobile) {
+		// Home still owns the keyboard on the first secondary click. Do not
+		// focus the iframe from the test to make Escape work.
+		await shell.in('[data-action="save"]').focus();
+		await canvas.click({ button: 'right' });
+		await menu.waitFor();
+		check('first context menu receives keyboard focus', await f.evaluate(() => document.hasFocus()));
+		await page.keyboard.press('Escape');
+		await menu.waitFor({ state: 'hidden', timeout: 1800 });
+		check('Escape from first open returns to the editor', await f.evaluate(() => document.hasFocus()));
+	}
 	const cmd = id => menu.locator('[data-command="' + id + '"]');
 	const right = async locator => {
 		await locator.click({ button: 'right' });

@@ -26,7 +26,7 @@ The preview serves [Home with miniPaint](http://acme.localhost:5196/minipaint/ne
 - The iframe has an opaque origin and a private message channel. Remote model downloads, external image search and browser-global quick saves are disabled. Core controls have Vietnamese translations with English fallback.
 - `npm run build:northstar` packages the app in `dist/version`. It leaves the standalone editor in `dist` intact. The package and the platform registration are separate from production publication.
 
-## 0.1.10 · Context menus and keyboard controls
+## 0.1.11 · Context menus and keyboard controls
 
 Right-click the canvas, a layer, a tool or either ruler. Use the **•••** button in Layers for the active selection. Shift+F10 opens the menu for a focused layer or tool, or for the canvas. Arrow keys, Home, End and Tab move through controls. Escape cancels. On touchscreens hold a stationary finger on the canvas, a tool or a layer. Clone and sampled Heal retain their own source gesture. A second finger before the hold completes starts a viewport gesture.
 
